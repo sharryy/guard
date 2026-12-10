@@ -7,7 +7,7 @@ ok(){ echo "PASS $1"; pass=$((pass+1)); }
 no(){ echo "FAIL $1 : $2"; fail=$((fail+1)); }
 
 # --- benign ---
-for t in callbacks api_demo; do
+for t in callbacks api_demo constructor_sequence; do
   echo "-- Running test $t --"
   if out=$("$B/$t" 2>/dev/null); then ok "$t (benign)"
   else no "$t (benign)" "exited $?"; fi

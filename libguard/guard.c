@@ -14,21 +14,21 @@
 extern char __executable_start[]; // .text segment start
 extern char _etext[];
 
-uint8_t *bitmap;
-uintptr_t bitmap_size;
+uint8_t *bm;
+uintptr_t bm_size;
 
 static int sealed = 0;
 
-__attribute__((constructor)) static void guard_init(void) {
-  uintptr_t segment_size = (uintptr_t)(_etext - __executable_start);
+__attribute__((constructor(101))) static void guard_init(void) {
+  uintptr_t sgmt_size = (uintptr_t)(_etext - __executable_start);
 
   // 16-byte alignment + 8 slots share a byte
-  bitmap_size = (segment_size / 128) + 1;
+  bm_size = (sgmt_size / 128) + 1;
 
-  bitmap = mmap(NULL, bitmap_size, PROT_READ | PROT_WRITE,
-                MAP_PRIVATE | MAP_ANON, -1, 0);
+  bm = mmap(NULL, bm_size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1,
+            0);
 
-  if (bitmap == MAP_FAILED) {
+  if (bm == MAP_FAILED) {
     perror("mmap");
     return;
   }
@@ -53,11 +53,11 @@ void guard_register(void *fn) {
   unsigned int byte = slot / 8;
   unsigned char bit = slot % 8;
 
-  bitmap[byte] |= (1 << bit);
+  bm[byte] |= (1 << bit);
 }
 
 void guard_seal(void) {
-  int res = mprotect(bitmap, bitmap_size, PROT_READ);
+  int res = mprotect(bm, bm_size, PROT_READ);
 
   sealed = 1;
 
@@ -86,7 +86,7 @@ int guard_is_valid(const void *addr) {
   unsigned int byte = slot / 8;
   unsigned char bit = slot % 8;
 
-  return (bitmap[byte] >> bit) & 1;
+  return (bm[byte] >> bit) & 1;
 }
 
 _Noreturn void guard_violation(const char *what, const void *addr,
