@@ -51,19 +51,23 @@ void guard_ss_check_pop(void *ret, const char *file, int line);
 
 #ifdef GUARD_DISABLE
 
-#define GUARD_ICALL(fp)       (fp)
-#define GUARD_ENTER()         ((void)0)
-#define GUARD_RETURN(expr)    return (expr)
-#define GUARD_RETURN_VOID()   return
+#define GUARD_ICALL(fp) (fp)
+#define GUARD_ENTER() ((void)0)
+#define GUARD_RETURN(expr) return (expr)
+#define GUARD_RETURN_VOID() return
 
 #else
 
-/* TODO: check fp, evaluate it exactly once, yield fp.
- * Usage: fp(x)  ->  GUARD_ICALL(fp)(x)                                */
-#define GUARD_ICALL(fp)       (fp)
+#define GUARD_ICALL(fp)                                                        \
+  ({                                                                           \
+    __typeof__(fp) __fp = (fp);                                                 \
+    if (!guard_is_valid(__fp))                                                  \
+      guard_violation("invalid", __fp, __FILE__, __LINE__);                     \
+    __fp;                                                                       \
+  })
 
 /* TODO: first statement of every function.                            */
-#define GUARD_ENTER()         ((void)0)
+#define GUARD_ENTER() ((void)0)
 
 /* TODO: evaluate expr once, check the return address,
  * then return. Usage: return x;  ->  GUARD_RETURN(x);
