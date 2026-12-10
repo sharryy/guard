@@ -11,7 +11,7 @@
 
 #include <sys/mman.h>
 
-extern char __executable_start[];
+extern char __executable_start[]; // .text segment start
 extern char _etext[];
 
 uint8_t *bitmap;
@@ -20,7 +20,8 @@ uintptr_t bitmap_size;
 __attribute__((constructor)) static void guard_init(void)
 {
 	uintptr_t segment_size = (uintptr_t)(_etext - __executable_start);
-	bitmap_size = ((segment_size / 16) / 8);
+	
+	bitmap_size = ((segment_size / 16) / 8); // 16-byte alignment + 8 slots share a byte
 
     bitmap = mmap(NULL, bitmap_size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
 
