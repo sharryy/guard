@@ -60,10 +60,10 @@ void guard_ss_check_pop(void *ret, const char *file, int line);
 
 #define GUARD_ICALL(fp)                                                        \
   ({                                                                           \
-    __typeof__(fp) __fp = (fp);                                                 \
-    if (!guard_is_valid(__fp))                                                  \
-      guard_violation("invalid", __fp, __FILE__, __LINE__);                     \
-    __fp;                                                                       \
+    __typeof__(&*(fp)) __fp = (fp);                                            \
+    if (!guard_is_valid(__fp))                                                 \
+      guard_violation("indirect call", __fp, __FILE__, __LINE__);              \
+    __fp;                                                                      \
   })
 
 /* TODO: first statement of every function.                            */
