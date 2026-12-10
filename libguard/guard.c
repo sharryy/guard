@@ -80,7 +80,7 @@ int guard_is_valid(const void *addr) {
 
   if (offset % 16 != 0) {
     return 0;
-  }
+  }	
 
   uintptr_t slot = offset / 16;
   unsigned int byte = slot / 8;

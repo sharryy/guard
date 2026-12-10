@@ -13,10 +13,6 @@ int sub(int a, int b) { return a + b; }
 int main(void) {
   int stack_var = 2;
 
-  printf("start: %p\n", __executable_start);
-  printf("end: %p\n", _etext);
-  printf("size of .text segment: %p\n", (char *)(_etext - __executable_start));
-
   guard_register(add);
   guard_register(__executable_start);
   guard_seal();
@@ -30,7 +26,4 @@ int main(void) {
   assert(guard_is_valid((char *)&stack_var) == 0);         // stack variable
   assert(guard_is_valid((char *)(((uintptr_t)_etext) & ~0xf)) == 0);
   assert(guard_is_valid((char *)(((uintptr_t)_etext + 15) & ~0xf)) == 0);
-
-  printf("final offset: %p\n", (char *)(((uintptr_t)_etext + 15) & ~0xf));
-  printf("before final: %p\n", (char *)(((uintptr_t)_etext) & ~0xf));
 }
