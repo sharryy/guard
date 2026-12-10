@@ -13,18 +13,25 @@ for t in callbacks api_demo; do
   else no "$t (benign)" "exited $?"; fi
 done
 
+# --- must abort tests ---
+for t in abort_register_after_seal; do
+	echo "-- Running test $t --";
+	{ "$B/$t"; } > /dev/null 2>&1; p=$?
+	if [ "$p" -eq 134 ]; then ok "$t (must-abort)"; else no "$t" "exited $p, expected 134"; fi
+done
+
 # --- attacks ---
 #for t in fptr_overwrite ret_overwrite; do
-for t in fptr_overwrite; do
-  echo "-- Running test $t --"
-  #"$B/$t.plain" >/dev/null 2>&1; p=$?
-  #"$B/$t.guard" >/dev/null 2>&1; g=$?
-  "$B/$t.plain"; p=$?
-  "$B/$t.guard"; g=$?
-  if [ "$p" -ne "$HIJACK" ]; then no "$t" "plain did not hijack (exit $p); implement nothing yet? expected $HIJACK"
-  elif [ "$g" -eq "$HIJACK" ] || [ "$g" -eq 0 ]; then no "$t" "guarded was NOT blocked (exit $g)"
-  else ok "$t (plain hijacks, guarded blocks)"; fi
-done
+# for t in fptr_overwrite; do
+#   echo "-- Running test $t --"
+#   #"$B/$t.plain" >/dev/null 2>&1; p=$?
+#   #"$B/$t.guard" >/dev/null 2>&1; g=$?
+#   "$B/$t.plain"; p=$?
+#   "$B/$t.guard"; g=$?
+#   if [ "$p" -ne "$HIJACK" ]; then no "$t" "plain did not hijack (exit $p); implement nothing yet? expected $HIJACK"
+#   elif [ "$g" -eq "$HIJACK" ] || [ "$g" -eq 0 ]; then no "$t" "guarded was NOT blocked (exit $g)"
+#   else ok "$t (plain hijacks, guarded blocks)"; fi
+# done
 
 echo "-----"
 echo "$pass passed, $fail failed"

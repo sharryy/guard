@@ -17,12 +17,13 @@ extern char _etext[];
 uint8_t *bitmap;
 uintptr_t bitmap_size;
 
+static int sealed = 0;
+
 __attribute__((constructor)) static void guard_init(void) {
   uintptr_t segment_size = (uintptr_t)(_etext - __executable_start);
 
-  bitmap_size = ((segment_size / 16) / 8) + 1; // 16-byte alignment + 8 slots share a byte
-
-  printf("bitmap-size: %lx\n", bitmap_size);
+  // 16-byte alignment + 8 slots share a byte
+  bitmap_size = (segment_size / 128) + 1;
 
   bitmap = mmap(NULL, bitmap_size, PROT_READ | PROT_WRITE,
                 MAP_PRIVATE | MAP_ANON, -1, 0);
@@ -35,6 +36,10 @@ __attribute__((constructor)) static void guard_init(void) {
 
 void guard_register(void *fn) {
   uintptr_t offset = (char *)fn - __executable_start;
+
+  if (sealed == 1) {
+    guard_violation("register after seal", fn, __FILE__, __LINE__);
+  }
 
   if (offset >= (uintptr_t)(_etext - __executable_start)) {
     guard_violation("invalid address", fn, __FILE__, __LINE__);
@@ -53,6 +58,8 @@ void guard_register(void *fn) {
 
 void guard_seal(void) {
   int res = mprotect(bitmap, bitmap_size, PROT_READ);
+
+  sealed = 1;
 
   if (res != 0) {
     perror("mprotect");
