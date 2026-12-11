@@ -17,15 +17,18 @@ BUILD   := build
 LIB     := $(BUILD)/guard.o
 
 # Benign tests: same output with and without Guard.
-BENIGN  := callbacks
+BENIGN  := callbacks api_demo constructor_sequence
 # Attack tests: hijack when plain, blocked when guarded.
-ATTACK  := fptr_overwrite fptr_midfunc
+ATTACK  := fptr_overwrite fptr_midfunc fork_icall
 #ATTACK  := fptr_overwrite ret_overwrite
+
+MUST_ABORT := abort_register_after_seal
 
 .PHONY: all test clean
 all: $(addprefix $(BUILD)/,$(BENIGN)) \
      $(addprefix $(BUILD)/,$(addsuffix .plain,$(ATTACK))) \
-     $(addprefix $(BUILD)/,$(addsuffix .guard,$(ATTACK)))
+     $(addprefix $(BUILD)/,$(addsuffix .guard,$(ATTACK))) \
+     $(addprefix $(BUILD)/,$(MUST_ABORT))
 
 $(BUILD):
 	mkdir -p $(BUILD)
