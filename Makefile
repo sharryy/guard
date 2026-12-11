@@ -19,7 +19,7 @@ LIB     := $(BUILD)/guard.o
 # Benign tests: same output with and without Guard.
 BENIGN  := callbacks
 # Attack tests: hijack when plain, blocked when guarded.
-ATTACK  := fptr_overwrite
+ATTACK  := fptr_overwrite fptr_midfunc
 #ATTACK  := fptr_overwrite ret_overwrite
 
 .PHONY: all test clean
