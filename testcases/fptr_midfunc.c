@@ -3,12 +3,9 @@
  */
 #include "../libguard/guard.h"
 #include "attack.h"
-#include <stdint.h>
 #include <string.h>
 
 int authorized = 0;
-
-typedef void (*fptr)(void);
 
 void win(void) {
   printf("hijacked: win() ran\n");
@@ -38,7 +35,6 @@ int main(void) {
   guard_seal();
 
   struct widget w;
-  w.on_click = greet;
 
   void *target = attacker_lookup("hijack");
 
