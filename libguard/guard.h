@@ -66,16 +66,25 @@ void guard_ss_check_pop(void *ret, const char *file, int line);
     __fp;                                                                      \
   })
 
-/* TODO: first statement of every function.                            */
-#define GUARD_ENTER() ((void)0)
+#define GUARD_ENTER()                                                          \
+  ({                                                                           \
+    void *__ret = __builtin_extract_return_addr(__builtin_return_address(0));  \
+    guard_ss_push(__ret);                                                      \
+  })
 
-/* TODO: evaluate expr once, check the return address,
- * then return. Usage: return x;  ->  GUARD_RETURN(x);
- * NOTE: Must evaluate the expression before the shadow stack check.   */
-#define GUARD_RETURN(expr) return (expr)
+#define GUARD_RETURN(expr)                                                     \
+  return ({                                                                    \
+    __typeof__(expr) __expr = (expr);                                          \
+    void *__ret = __builtin_extract_return_addr(__builtin_return_address(0));  \
+    guard_ss_check_pop(__ret, __FILE__, __LINE__);                             \
+    __expr;                                                                    \
+  })
 
-/* TODO: same for void functions.                                      */
-#define GUARD_RETURN_VOID() return
+#define GUARD_RETURN_VOID()                                                    \
+  return ({                                                                    \
+    void *__ret = __builtin_extract_return_addr(__builtin_return_address(0));  \
+    guard_ss_check_pop(__ret, __FILE__, __LINE__);                             \
+  })
 
 #endif /* GUARD_DISABLE */
 

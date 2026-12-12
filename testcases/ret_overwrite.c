@@ -8,6 +8,11 @@ void win(void) {
   _exit(HIJACKED_STATUS);
 }
 
+// This is "easier" way of over-writing return address
+// by using frame pointer. As ret-addr is always at 0x8
+// of frame in -O0 and lack of protections, this should
+// almost always works. "Harder" way would be to overflow
+// a input buffer saved in stack.
 int greet(void) {
   GUARD_ENTER();
   void *addr = attacker_lookup("win");

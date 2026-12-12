@@ -15,8 +15,8 @@
 extern char __executable_start[]; // .text segment start
 extern char _etext[];
 
-uint8_t *bm;
-uintptr_t bm_size;
+static uint8_t *bm;
+static uintptr_t bm_size;
 
 static int sealed = 0;
 static uintptr_t *stack;
@@ -28,8 +28,7 @@ __attribute__((constructor(101))) static void guard_init(void) {
   // 16-byte alignment + 8 slots share a byte
   bm_size = (sgmt_size / 128) + 1;
 
-  bm = mmap(NULL, bm_size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1,
-            0);
+  bm = mmap(NULL, bm_size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
 
   if (bm == MAP_FAILED) {
     perror("cfi mmap");
@@ -38,8 +37,7 @@ __attribute__((constructor(101))) static void guard_init(void) {
 
   long page_size = sysconf(_SC_PAGE_SIZE);
 
-  void *region =
-      mmap(NULL, 3 * page_size, PROT_NONE, MAP_PRIVATE | MAP_ANON, -1, 0);
+  void *region = mmap(NULL, 3 * page_size, PROT_NONE, MAP_PRIVATE | MAP_ANON, -1, 0);
 
   if (region == MAP_FAILED) {
     perror("shadow stack mmap");
