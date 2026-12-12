@@ -12,6 +12,8 @@
 #include <sys/mman.h>
 #include <unistd.h>
 
+#define NUMBER_OF_PAGES 64
+
 extern char __executable_start[]; // .text segment start
 extern char _etext[];
 
@@ -21,6 +23,7 @@ static uintptr_t bm_size;
 static int sealed = 0;
 static uintptr_t *stack;
 static int top = 0;
+static long page_size;
 
 __attribute__((constructor(101))) static void guard_init(void) {
   uintptr_t sgmt_size = (uintptr_t)(_etext - __executable_start);
@@ -28,30 +31,34 @@ __attribute__((constructor(101))) static void guard_init(void) {
   // 16-byte alignment + 8 slots share a byte
   bm_size = (sgmt_size / 128) + 1;
 
-  bm = mmap(NULL, bm_size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
+  bm = mmap(NULL, bm_size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1,
+            0);
 
   if (bm == MAP_FAILED) {
     perror("cfi mmap");
     return;
   }
 
-  long page_size = sysconf(_SC_PAGE_SIZE);
+  page_size = sysconf(_SC_PAGE_SIZE);
 
-  void *region = mmap(NULL, 3 * page_size, PROT_NONE, MAP_PRIVATE | MAP_ANON, -1, 0);
+  // one guard page each side
+  void *region = mmap(NULL, (NUMBER_OF_PAGES + 2) * page_size, PROT_NONE,
+                      MAP_PRIVATE | MAP_ANON, -1, 0);
 
   if (region == MAP_FAILED) {
     perror("shadow stack mmap");
     return;
   }
 
-  int res = mprotect(region + page_size, page_size, PROT_READ | PROT_WRITE);
+  int res = mprotect((char *)region + page_size, page_size * NUMBER_OF_PAGES,
+                     PROT_READ | PROT_WRITE);
 
   if (res == -1) {
     perror("shadow stack mprotect");
     return;
   }
 
-  stack = (uintptr_t *)(region + page_size);
+  stack = (uintptr_t *)((char *)region + page_size);
 }
 
 void guard_register(void *fn) {
@@ -117,8 +124,11 @@ _Noreturn void guard_violation(const char *what, const void *addr,
 }
 
 void guard_ss_push(void *ret) {
-  if (top >= 512) { // replace with formula for page_size / sizeof(uintptr)
-    guard_violation("stack overflow", ret, __FILE__, __LINE__);
+  long capacity = (page_size * NUMBER_OF_PAGES) / sizeof(uintptr_t);
+
+  if (top >= capacity) {
+    fprintf(stderr, "stack-over-flow at %p\n", ret);
+    abort();
   }
 
   *(stack + top) = (uintptr_t)ret;

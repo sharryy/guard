@@ -22,7 +22,7 @@ BENIGN  := callbacks api_demo constructor_sequence
 ATTACK  := fptr_overwrite fptr_midfunc fork_icall ret_overwrite
 #ATTACK  := fptr_overwrite ret_overwrite
 
-MUST_ABORT := abort_register_after_seal
+MUST_ABORT := abort_register_after_seal deep_recursion
 
 .PHONY: all test clean
 all: $(addprefix $(BUILD)/,$(BENIGN)) \

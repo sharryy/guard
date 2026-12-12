@@ -14,7 +14,7 @@ for t in callbacks api_demo constructor_sequence; do
 done
 
 # --- must abort tests ---
-for t in abort_register_after_seal; do
+for t in abort_register_after_seal deep_recursion; do
 	echo "-- Running test $t --";
 	{ "$B/$t"; } > /dev/null 2>&1; p=$?
 	if [ "$p" -eq 134 ]; then ok "$t (must-abort)"; else no "$t" "exited $p, expected 134"; fi

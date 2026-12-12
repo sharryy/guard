@@ -36,7 +36,7 @@ int greet(void) {
 // This is the "nastier" way to demo the buffer-overflow.
 // Since any addition in stack can change the layout and make
 // it hard to reproduce.
-void help(volatile size_t length) {
+__attribute__((noinline)) void help(volatile size_t length) {
   GUARD_ENTER();
   char buf[8];
   memcpy(buf, payload, length); // Intentional overflow
