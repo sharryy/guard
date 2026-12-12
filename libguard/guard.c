@@ -10,6 +10,7 @@
 #include <stdlib.h>
 
 #include <sys/mman.h>
+#include <unistd.h>
 
 extern char __executable_start[]; // .text segment start
 extern char _etext[];
@@ -18,6 +19,8 @@ uint8_t *bm;
 uintptr_t bm_size;
 
 static int sealed = 0;
+static uintptr_t *stack;
+static int top = 0;
 
 __attribute__((constructor(101))) static void guard_init(void) {
   uintptr_t sgmt_size = (uintptr_t)(_etext - __executable_start);
@@ -29,9 +32,28 @@ __attribute__((constructor(101))) static void guard_init(void) {
             0);
 
   if (bm == MAP_FAILED) {
-    perror("mmap");
+    perror("cfi mmap");
     return;
   }
+
+  long page_size = sysconf(_SC_PAGE_SIZE);
+
+  void *region =
+      mmap(NULL, 3 * page_size, PROT_NONE, MAP_PRIVATE | MAP_ANON, -1, 0);
+
+  if (region == MAP_FAILED) {
+    perror("shadow stack mmap");
+    return;
+  }
+
+  int res = mprotect(region + page_size, page_size, PROT_READ | PROT_WRITE);
+
+  if (res == -1) {
+    perror("shadow stack mprotect");
+    return;
+  }
+
+  stack = (uintptr_t *)(region + page_size);
 }
 
 void guard_register(void *fn) {
@@ -80,7 +102,7 @@ int guard_is_valid(const void *addr) {
 
   if (offset % 16 != 0) {
     return 0;
-  }	
+  }
 
   uintptr_t slot = offset / 16;
   unsigned int byte = slot / 8;
@@ -97,14 +119,23 @@ _Noreturn void guard_violation(const char *what, const void *addr,
 }
 
 void guard_ss_push(void *ret) {
-  // TODO: push onto an mmap'ed shadow stack which is surrounded by PROT_NONE
-  // guard pages.
-  (void)ret;
+  if (top >= 512) { // replace with formula for page_size / sizeof(uintptr)
+    guard_violation("stack overflow", ret, __FILE__, __LINE__);
+  }
+
+  *(stack + top) = (uintptr_t)ret;
+  top++;
 }
 
 void guard_ss_check_pop(void *ret, const char *file, int line) {
-  // TODO: compare with the top, then either pop or report a CFI violation.
-  (void)ret;
-  (void)file;
-  (void)line;
+  if (top <= 0) {
+    guard_violation("stack underflow", ret, file, line);
+  }
+
+  uintptr_t pop = *(stack + (top - 1));
+  top--;
+
+  if (pop != (uintptr_t)ret) {
+    guard_violation("backward edge", ret, file, line);
+  }
 }

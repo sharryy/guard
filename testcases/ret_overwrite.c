@@ -12,7 +12,7 @@ int greet(void) {
   GUARD_ENTER();
   void *addr = attacker_lookup("win");
   void *frame = __builtin_frame_address(0);
-  *(volatile uint64_t *)(frame + 0x8) = (uint64_t)addr;
+  *(volatile uintptr_t *)((char *)frame + 0x8) = (uintptr_t)addr;
   GUARD_RETURN(1);
 }
 
