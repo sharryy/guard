@@ -38,7 +38,7 @@ static ElfW(Addr) adjust_dyn_ptr(ElfW(Addr) ptr, ElfW(Addr) base) {
   return ptr < base ? base + ptr : ptr;
 }
 
-void insert_hash_slot(int slot, void *addr) {
+static void insert_hash_slot(int slot, void *addr) {
   unsigned int cnt = 0;
 
   do {
@@ -105,7 +105,7 @@ static int callback(struct dl_phdr_info *info, size_t size, void *data) {
   return 0;
 }
 
-int probe_shared_libraries(const void *addr) {
+static int probe_shared_libraries(const void *addr) {
   unsigned int cnt = 0;
   int slot = get_hash_slot(addr);
 
