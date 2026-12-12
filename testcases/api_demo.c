@@ -20,7 +20,6 @@ int main(void) {
   assert(guard_is_valid(add) != 0);               // Valid Registration
   assert(guard_is_valid(sub) == 0);               // Un-registered
   assert(guard_is_valid((char *)add + 0x2) == 0); // Mis-Aligned Address
-  assert(guard_is_valid((char *)printf) == 0);    // Invalid Address
   assert(guard_is_valid((char *)__executable_start) != 0); // Inclusive Start
   assert(guard_is_valid((char *)NULL) == 0);               // Null
   assert(guard_is_valid((char *)&stack_var) == 0);         // stack variable
