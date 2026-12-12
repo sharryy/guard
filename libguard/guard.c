@@ -9,7 +9,8 @@
 #include <sys/mman.h>
 #include <unistd.h>
 
-#define MAX_SLOTS 8192
+#define HASH_BITS 13
+#define MAX_SLOTS (1u << HASH_BITS)
 #define NUMBER_OF_PAGES 64
 
 extern char __executable_start[]; // .text segment start
@@ -17,26 +18,47 @@ extern char _etext[];
 
 static uint8_t *bm;
 static uintptr_t bm_size;
-static uint64_t *hash_set;
+static uintptr_t *stack;
+static uintptr_t *hash_set;
 
 static int sealed = 0;
-static uintptr_t *stack;
 static int top = 0;
 static long page_size;
+static int hash_size;
 
 /**
  * @see
  * https://probablydance.com/2018/06/16/fibonacci-hashing-the-optimization-that-the-world-forgot-or-a-better-alternative-to-integer-modulo/
  */
-int get_hash_slot(const void *addr) {
-  return ((uintptr_t)addr * 0x9E3779B97F4A7C15) >> (64 - 13);
+static int get_hash_slot(const void *addr) {
+  return ((uintptr_t)addr * 0x9E3779B97F4A7C15) >> (64 - HASH_BITS);
+}
+
+static ElfW(Addr) adjust_dyn_ptr(ElfW(Addr) ptr, ElfW(Addr) base) {
+  return ptr < base ? base + ptr : ptr;
+}
+
+void insert_hash_slot(int slot, void *addr) {
+  unsigned int cnt = 0;
+
+  do {
+    int idx = (slot + cnt) & (MAX_SLOTS - 1);
+    uintptr_t target = *(hash_set + idx);
+
+    if ((void *)target == NULL) {
+      *(hash_set + idx) = (uintptr_t)addr;
+      break;
+    }
+
+    cnt++;
+  } while (cnt < MAX_SLOTS);
 }
 
 /**
  * @see
  * https://stackoverflow.com/questions/15779185/how-to-list-on-the-fly-all-the-functions-symbols-available-in-c-code-on-a-linux
  */
-int callback(struct dl_phdr_info *info, size_t size, void *data) {
+static int callback(struct dl_phdr_info *info, size_t size, void *data) {
   ElfW(Dyn) *dyn = NULL;
   ElfW(Sym) *symbol = NULL;
   ElfW(Word) *hash = NULL;
@@ -50,14 +72,11 @@ int callback(struct dl_phdr_info *info, size_t size, void *data) {
       while (dyn->d_tag != DT_NULL) {
         ElfW(Addr) ptr = dyn->d_un.d_ptr;
         if (dyn->d_tag == DT_SYMTAB) {
-          symbol = ptr < info->dlpi_addr ? (ElfW(Sym) *)(info->dlpi_addr + ptr)
-                                         : (ElfW(Sym) *)ptr;
+          symbol = (ElfW(Sym) *)adjust_dyn_ptr(ptr, info->dlpi_addr);
         } else if (dyn->d_tag == DT_STRTAB) {
-          strtab = ptr < info->dlpi_addr ? (const char *)(info->dlpi_addr + ptr)
-                                         : (const char *)ptr;
+          strtab = (const char *)adjust_dyn_ptr(ptr, info->dlpi_addr);
         } else if (dyn->d_tag == DT_HASH) {
-          hash = ptr < info->dlpi_addr ? (ElfW(Word) *)(info->dlpi_addr + ptr)
-                                       : (ElfW(Word) *)(ptr);
+          hash = (ElfW(Word) *)adjust_dyn_ptr(ptr, info->dlpi_addr);
           sym_cnt = hash[1];
         }
         dyn++;
@@ -70,36 +89,11 @@ int callback(struct dl_phdr_info *info, size_t size, void *data) {
               s->st_shndx != SHN_UNDEF) {
             void *addr = (void *)(info->dlpi_addr + s->st_value);
             int slot = get_hash_slot(addr);
-            int cnt = 0;
-
-            do {
-              int idx = (slot + cnt) & (MAX_SLOTS - 1);
-              uintptr_t target = *(hash_set + idx);
-
-              if ((void *)target == NULL) {
-                *(hash_set + idx) = (uintptr_t)addr;
-                break;
-              } else {
-                cnt++;
-              }
-            } while (cnt < MAX_SLOTS);
-
+            insert_hash_slot(slot, addr);
           } else if (ELF64_ST_TYPE(s->st_info) == STT_GNU_IFUNC) {
             void *addr = dlsym(RTLD_DEFAULT, (strtab + s->st_name));
             int slot = get_hash_slot(addr);
-            int cnt = 0;
-
-            do {
-              int idx = (slot + cnt) & (MAX_SLOTS - 1);
-              uintptr_t target = *(hash_set + idx);
-
-              if ((void *)target == NULL) {
-                *(hash_set + idx) = (uintptr_t)addr;
-                break;
-              } else {
-                cnt++;
-              }
-            } while (cnt < MAX_SLOTS);
+            insert_hash_slot(slot, addr);
           }
         }
       }
@@ -111,11 +105,31 @@ int callback(struct dl_phdr_info *info, size_t size, void *data) {
   return 0;
 }
 
+int probe_shared_libraries(const void *addr) {
+  unsigned int cnt = 0;
+  int slot = get_hash_slot(addr);
+
+  do {
+    int idx = (slot + cnt) & (MAX_SLOTS - 1);
+    uintptr_t target = *(hash_set + idx);
+
+    if (target == (uintptr_t)addr) {
+      return 1;
+    } else if ((void *)target == NULL) {
+      return 0;
+    } else {
+      cnt++;
+    }
+  } while (cnt < MAX_SLOTS);
+
+  return 0;
+}
+
 __attribute__((constructor(101))) static void guard_init(void) {
   uintptr_t sgmt_size = (uintptr_t)(_etext - __executable_start);
 
-  // 16-byte alignment + 8 slots share a byte
   bm_size = (sgmt_size / 128) + 1;
+  hash_size = MAX_SLOTS * sizeof(uintptr_t);
 
   bm = mmap(NULL, bm_size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1,
             0);
@@ -146,7 +160,7 @@ __attribute__((constructor(101))) static void guard_init(void) {
 
   stack = (uintptr_t *)((char *)region + page_size);
 
-  hash_set = mmap(NULL, MAX_SLOTS * sizeof(uint64_t), PROT_READ | PROT_WRITE,
+  hash_set = mmap(NULL, hash_size, PROT_READ | PROT_WRITE,
                   MAP_PRIVATE | MAP_ANON, -1, 0);
 
   if (hash_set == MAP_FAILED) {
@@ -187,7 +201,7 @@ void guard_seal(void) {
     return;
   }
 
-  res = mprotect(hash_set, MAX_SLOTS * sizeof(uint64_t), PROT_READ);
+  res = mprotect(hash_set, hash_size, PROT_READ);
 
   if (res == -1) {
     perror("hash-set mprotect");
@@ -205,22 +219,7 @@ int guard_is_valid(const void *addr) {
   uintptr_t offset = (char *)addr - __executable_start;
 
   if (offset >= (uintptr_t)(_etext - __executable_start)) {
-    int cnt = 0;
-    int slot = get_hash_slot(addr);
-
-    do {
-      int idx = (slot + cnt) & (MAX_SLOTS - 1);
-      uintptr_t target = *(hash_set + idx);
-
-      if (target == (uintptr_t)addr) {
-        return 1;
-      } else if ((void *)target == NULL) {
-        return 0;
-      } else {
-        cnt++;
-      }
-    } while (cnt < MAX_SLOTS);
-    return 0;
+    return probe_shared_libraries(addr);
   }
 
   if (offset % 16 != 0) {
