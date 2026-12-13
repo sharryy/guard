@@ -7,14 +7,14 @@ ok(){ echo "PASS $1"; pass=$((pass+1)); }
 no(){ echo "FAIL $1 : $2"; fail=$((fail+1)); }
 
 # --- benign ---
-for t in callbacks api_demo constructor_sequence robust_shared robust_threads; do
+for t in callbacks api_demo constructor_sequence robust_shared robust_threads robust_jmps; do
   echo "-- Running test $t --"
   if out=$("$B/$t" 2>/dev/null); then ok "$t (benign)"
   else no "$t (benign)" "exited $?"; fi
 done
 
 # --- must abort tests ---
-for t in abort_register_after_seal deep_recursion; do
+for t in abort_register_after_seal deep_recursion abort_stale_jmp; do
 	echo "-- Running test $t --";
 	{ "$B/$t"; } > /dev/null 2>&1; p=$?
 	if [ "$p" -eq 134 ]; then ok "$t (must-abort)"; else no "$t" "exited $p, expected 134"; fi

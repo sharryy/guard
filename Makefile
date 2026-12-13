@@ -17,12 +17,12 @@ BUILD   := build
 LIB     := $(BUILD)/guard.o
 
 # Benign tests: same output with and without Guard.
-BENIGN  := callbacks api_demo constructor_sequence robust_shared robust_threads
+BENIGN  := callbacks api_demo constructor_sequence robust_shared robust_threads robust_jmps
 # Attack tests: hijack when plain, blocked when guarded.
 ATTACK  := fptr_overwrite fptr_midfunc fork_icall ret_overwrite
 #ATTACK  := fptr_overwrite ret_overwrite
 
-MUST_ABORT := abort_register_after_seal deep_recursion
+MUST_ABORT := abort_register_after_seal deep_recursion abort_stale_jmp
 
 .PHONY: all test clean
 all: $(addprefix $(BUILD)/,$(BENIGN)) \

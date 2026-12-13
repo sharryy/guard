@@ -2,6 +2,7 @@
 #include "guard.h"
 #include <elf.h>
 #include <link.h>
+#include <setjmp.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -12,9 +13,16 @@
 #define HASH_BITS 13
 #define MAX_SLOTS (1u << HASH_BITS)
 #define NUMBER_OF_PAGES 32
+#define MAX_JMP_SLOTS 64
 
 extern char __executable_start[]; // .text segment start
 extern char _etext[];
+
+typedef struct {
+  uintptr_t env;
+  uintptr_t ret_addr;
+  int depth;
+} jmp_entry_t;
 
 static uint8_t *bm;
 static uintptr_t bm_size;
@@ -22,6 +30,7 @@ static uintptr_t *hash_set;
 
 _Thread_local static int top = 0;
 _Thread_local static uintptr_t *stack;
+_Thread_local static jmp_entry_t jmp_table[MAX_JMP_SLOTS];
 
 static long page_size;
 static int sealed = 0;
@@ -59,7 +68,7 @@ static void insert_hash_slot(int slot, void *addr) {
  * @see
  * https://stackoverflow.com/questions/15779185/how-to-list-on-the-fly-all-the-functions-symbols-available-in-c-code-on-a-linux
  */
-static int callback(struct dl_phdr_info *info, size_t size, void *data) {
+static int collect_shared_symbols(struct dl_phdr_info *info, size_t size, void *data) {
   ElfW(Dyn) *dyn = NULL;
   ElfW(Sym) *symbol = NULL;
   ElfW(Word) *hash = NULL;
@@ -127,8 +136,7 @@ static int probe_shared_libraries(const void *addr) {
 }
 
 static void init_shadow_stack(void) {
-  void *region = mmap(NULL, (NUMBER_OF_PAGES + 2) * page_size, PROT_NONE,
-                      MAP_PRIVATE | MAP_ANON, -1, 0);
+  void *region = mmap(NULL, (NUMBER_OF_PAGES + 2) * page_size, PROT_NONE, MAP_PRIVATE | MAP_ANON, -1, 0);
 
   if (region == MAP_FAILED) {
     perror("shadow stack mmap");
@@ -146,6 +154,74 @@ static void init_shadow_stack(void) {
   stack = (uintptr_t *)((char *)region + page_size);
 }
 
+void guard_save_jmp(jmp_buf env) {
+  int updated = 0;
+  int first_empty_slot = -1;
+  int first_stale_slot = -1;
+
+  uintptr_t addr = top >= 1 ? *(stack + (top - 1)) : 0;
+
+  if (addr == 0) {
+    fprintf(stderr, "Warning! Empty Shadow Stack Detected. Forgot instrumentation??\n");
+  }
+
+  for (size_t i = 0; i < MAX_JMP_SLOTS; i++) {
+    if (jmp_table[i].env == (uintptr_t)env) {
+      jmp_table[i].depth = top;
+      jmp_table[i].ret_addr = addr;
+      updated = 1;
+    } else if (jmp_table[i].env == (uintptr_t)NULL && first_empty_slot == -1) {
+      first_empty_slot = i;
+    } else if (jmp_table[i].depth > top && first_stale_slot == -1) {
+      first_stale_slot = i;
+    }
+  }
+
+  if (updated == 0 && first_empty_slot == -1 && first_stale_slot == -1) {
+    fprintf(stderr, "jmp table full\n");
+    abort();
+  }
+
+  if (updated == 0) {
+    int idx = first_empty_slot != -1 ? first_empty_slot : first_stale_slot;
+
+    jmp_table[idx].env = (uintptr_t)env;
+    jmp_table[idx].depth = top;
+    jmp_table[idx].ret_addr = addr;
+  }
+}
+
+_Noreturn void guard_long_jmp(jmp_buf env, int value) {
+  jmp_entry_t *entry = NULL;
+
+  for (size_t i = 0; i < MAX_JMP_SLOTS; i++) {
+    if (jmp_table[i].env == (uintptr_t)env) {
+      entry = &jmp_table[i];
+      break;
+    }
+  }
+
+  if (entry == NULL || entry->depth > top) {
+    fprintf(stderr, "invalid jump detected.\n");
+    abort();
+  }
+
+  uintptr_t addr = entry->depth >= 1 ? *(stack + (entry->depth - 1)) : 0;
+
+  if (addr == 0) {
+    fprintf(stderr, "Warning! Empty Shadow Stack Detected. Forgot instrumentation??\n");
+  }
+
+  if (addr != 0 && entry->ret_addr != addr) {
+    fprintf(stderr, "frame hijacking detected\n");
+    abort();
+  }
+
+  top = entry->depth;
+
+  longjmp(env, value);
+}
+
 __attribute__((constructor(101))) static void guard_init(void) {
   uintptr_t sgmt_size = (uintptr_t)(_etext - __executable_start);
 
@@ -153,8 +229,7 @@ __attribute__((constructor(101))) static void guard_init(void) {
   hash_size = MAX_SLOTS * sizeof(uintptr_t);
   page_size = sysconf(_SC_PAGE_SIZE);
 
-  bm = mmap(NULL, bm_size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1,
-            0);
+  bm = mmap(NULL, bm_size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
 
   if (bm == MAP_FAILED) {
     perror("cfi mmap");
@@ -163,15 +238,14 @@ __attribute__((constructor(101))) static void guard_init(void) {
 
   init_shadow_stack();
 
-  hash_set = mmap(NULL, hash_size, PROT_READ | PROT_WRITE,
-                  MAP_PRIVATE | MAP_ANON, -1, 0);
+  hash_set = mmap(NULL, hash_size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
 
   if (hash_set == MAP_FAILED) {
     perror("hashset mmap");
     abort();
   }
 
-  dl_iterate_phdr(callback, NULL);
+  dl_iterate_phdr(collect_shared_symbols, NULL);
 }
 
 void guard_register(void *fn) {

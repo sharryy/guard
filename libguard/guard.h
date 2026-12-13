@@ -9,6 +9,8 @@
  * same instrumented source also builds without libguard (the "plain"
  * build used to show that attacks succeed without protection).
  */
+#include <setjmp.h>
+
 #ifndef GUARD_H
 #define GUARD_H
 
@@ -45,6 +47,12 @@ void guard_ss_push(void *ret);
  * A mismatch is a violation. */
 void guard_ss_check_pop(void *ret, const char *file, int line);
 
+/** Save the setjmp entry for later comparison */
+void guard_save_jmp(jmp_buf env);
+
+/** Restore the save entry and adjust shadow stack depth and then jmp */
+_Noreturn void guard_long_jmp(jmp_buf env, int value);
+
 /* ------------------------------------------------------------------ */
 /* Instrumentation macros                                             */
 /* ------------------------------------------------------------------ */
@@ -55,6 +63,8 @@ void guard_ss_check_pop(void *ret, const char *file, int line);
 #define GUARD_ENTER() ((void)0)
 #define GUARD_RETURN(expr) return (expr)
 #define GUARD_RETURN_VOID() return
+#define GUARD_SET_JMP(env) (setjmp(env))
+#define GUARD_LONG_JMP(env, value) (longjmp(env, value))
 
 #else
 
@@ -85,6 +95,14 @@ void guard_ss_check_pop(void *ret, const char *file, int line);
     void *__ret = __builtin_extract_return_addr(__builtin_return_address(0));  \
     guard_ss_check_pop(__ret, __FILE__, __LINE__);                             \
   })
+
+#define GUARD_SET_JMP(env)                                                     \
+  ({                                                                           \
+    guard_save_jmp(env);                                                       \
+    setjmp(env);                                                               \
+  })
+
+#define GUARD_LONG_JMP(env, value) ({ guard_long_jmp(env, value); })
 
 #endif /* GUARD_DISABLE */
 
