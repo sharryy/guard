@@ -4,16 +4,9 @@
 #include <stdio.h>
 #include <string.h>
 
-// Initially Tried using filler bytes and only copied return address
-// in specific slot but that was very unreliable.
 // So, best bet is to spray same return address everywhere to make it
 // more reliable.
-static char payload[64] = {
-    0x61, 0x62, 0x63, 0x64, // input filler
-    0x61, 0x62, 0x63, 0x64, // input filler
-    0x61, 0x62, 0x63, 0x64, // stack space filler
-    0x61, 0x62, 0x63, 0x64, // stack space filler
-};
+static char payload[64] = {0};
 
 void win(void) {
   printf("hijacked: win() ran\n");
@@ -54,8 +47,6 @@ int main(void) {
   memcpy((char *)payload + 24, &target, 8);
   memcpy((char *)payload + 32, &target, 8);
   memcpy((char *)payload + 40, &target, 8);
-  memcpy((char *)payload + 48, &target, 8);
-  memcpy((char *)payload + 56, &target, 8);
-  help(64);
+  help(40);
   GUARD_RETURN(1);
 }
