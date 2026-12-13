@@ -126,7 +126,7 @@ static int probe_shared_libraries(const void *addr) {
   return 0;
 }
 
-static void init_shadow_stack() {
+static void init_shadow_stack(void) {
   void *region = mmap(NULL, (NUMBER_OF_PAGES + 2) * page_size, PROT_NONE,
                       MAP_PRIVATE | MAP_ANON, -1, 0);
 
@@ -201,14 +201,14 @@ void guard_seal(void) {
 
   if (res != 0) {
     perror("mprotect");
-    return;
+    abort();
   }
 
   res = mprotect(hash_set, hash_size, PROT_READ);
 
   if (res == -1) {
     perror("hash-set mprotect");
-    return;
+    abort();
   }
 
   sealed = 1;
