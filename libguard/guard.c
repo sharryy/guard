@@ -22,8 +22,8 @@ static uintptr_t *hash_set;
 
 _Thread_local static int top = 0;
 _Thread_local static uintptr_t *stack;
-_Thread_local long page_size;
 
+static long page_size;
 static int sealed = 0;
 static int hash_size;
 
@@ -126,15 +126,13 @@ static int probe_shared_libraries(const void *addr) {
   return 0;
 }
 
-void init_shadow_stack() {
-  page_size = sysconf(_SC_PAGE_SIZE);
-
+static void init_shadow_stack() {
   void *region = mmap(NULL, (NUMBER_OF_PAGES + 2) * page_size, PROT_NONE,
                       MAP_PRIVATE | MAP_ANON, -1, 0);
 
   if (region == MAP_FAILED) {
     perror("shadow stack mmap");
-    return;
+    abort();
   }
 
   int res = mprotect((char *)region + page_size, page_size * NUMBER_OF_PAGES,
@@ -142,7 +140,7 @@ void init_shadow_stack() {
 
   if (res == -1) {
     perror("shadow stack mprotect");
-    return;
+    abort();
   }
 
   stack = (uintptr_t *)((char *)region + page_size);
@@ -153,13 +151,14 @@ __attribute__((constructor(101))) static void guard_init(void) {
 
   bm_size = (sgmt_size / 128) + 1;
   hash_size = MAX_SLOTS * sizeof(uintptr_t);
+  page_size = sysconf(_SC_PAGE_SIZE);
 
   bm = mmap(NULL, bm_size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1,
             0);
 
   if (bm == MAP_FAILED) {
     perror("cfi mmap");
-    return;
+    abort();
   }
 
   init_shadow_stack();
@@ -169,7 +168,7 @@ __attribute__((constructor(101))) static void guard_init(void) {
 
   if (hash_set == MAP_FAILED) {
     perror("hashset mmap");
-    return;
+    abort();
   }
 
   dl_iterate_phdr(callback, NULL);
