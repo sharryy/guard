@@ -55,6 +55,10 @@ static int get_hash_slot(const void *addr) {
   return ((uintptr_t)addr * 0x9E3779B97F4A7C15ULL) >> (64 - HASH_BITS);
 }
 
+static int outside_text_segment(uintptr_t offset) {
+  return offset >= (uintptr_t)(_etext - __executable_start);
+}
+
 static int get_fine_grained_slot(const void *caller, const void *callee) {
   uintptr_t caller_hash = (uintptr_t)caller * 0x9E3779B97F4A7C15ULL;
   uintptr_t callee_hash = (uintptr_t)callee * 0xBF58476D1CE4E5B9ULL;
@@ -293,7 +297,7 @@ void guard_register(void *fn) {
     guard_violation("register after seal", fn, __FILE__, __LINE__);
   }
 
-  if (offset >= (uintptr_t)(_etext - __executable_start)) {
+  if (outside_text_segment(offset)) {
     guard_violation("invalid address", fn, __FILE__, __LINE__);
   }
 
@@ -308,13 +312,36 @@ void guard_register(void *fn) {
   bm[byte] |= (1 << bit);
 }
 
-void guard_register_fine_grained(void *caller, void *callee) {
+void guard_register_edge(void *caller, void *callee) {
   if (sealed == 1) {
     guard_violation("register after seal", caller, __FILE__, __LINE__);
   }
 
   if ((uintptr_t)caller == 0 || (uintptr_t)callee == 0) {
-    guard_violation("ptr registration", caller, __FILE__, __LINE__);
+    guard_violation("invalid ptr", caller, __FILE__, __LINE__);
+  }
+
+  uintptr_t caller_offset = (char *)caller - __executable_start;
+  uintptr_t callee_offset = (char *)callee - __executable_start;
+
+  if (!outside_text_segment(caller_offset)) {
+    guard_register((void *)caller);
+  } else {
+    int found = probe_shared_libraries(caller);
+    if (!found) {
+      fprintf(stderr, "invalid address detected.\n");
+      abort();
+    }
+  }
+
+  if (!outside_text_segment(callee_offset)) {
+    guard_register((void *)callee);
+  } else {
+    int found = probe_shared_libraries(callee);
+    if (!found) {
+      fprintf(stderr, "invalid address detected.\n");
+      abort();
+    }
   }
 
   fine_grained_slot_t *entry = NULL;
@@ -340,7 +367,7 @@ void guard_register_fine_grained(void *caller, void *callee) {
   }
 }
 
-int guard_is_valid_fine_grained(const void *caller, const void *callee) {
+int guard_is_valid_edge(const void *caller, const void *callee) {
   if ((uintptr_t)caller == 0 || (uintptr_t)callee == 0) {
     return 0;
   }
@@ -400,7 +427,7 @@ int guard_is_valid(const void *addr) {
 
   uintptr_t offset = (char *)addr - __executable_start;
 
-  if (offset >= (uintptr_t)(_etext - __executable_start)) {
+  if (outside_text_segment(offset)) {
     return probe_shared_libraries(addr);
   }
 

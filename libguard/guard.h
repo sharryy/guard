@@ -23,7 +23,7 @@
 void guard_register(void *fn);
 
 /* Register a caller and callee edge both*/
-void guard_register_fine_grained(void *caller, void *callee);
+void guard_register_edge(void *caller, void *callee);
 
 /* Make the table immutable (read-only). */
 void guard_seal(void);
@@ -31,7 +31,8 @@ void guard_seal(void);
 /* Return nonzero if addr is the start of a registered function. O(1). */
 int guard_is_valid(const void *addr);
 
-int guard_is_valid_fine_grained(const void *caller, const void *callee);
+/* Is there a edge between caller and callee */
+int guard_is_valid_edge(const void *caller, const void *callee);
 
 /* ------------------------------------------------------------------ */
 /* Violations                                                         */
@@ -66,7 +67,7 @@ _Noreturn void guard_long_jmp(jmp_buf env, int value, const char *file,
 #ifdef GUARD_DISABLE
 
 #define GUARD_ICALL(fp) (fp)
-#define GUARD_ICALL_FG(caller, callee) ((void)(caller), (callee))
+#define GUARD_ICALL_FROM(caller, callee) ((void)(caller), (callee))
 #define GUARD_ENTER() ((void)0)
 #define GUARD_RETURN(expr) return (expr)
 #define GUARD_RETURN_VOID() return
@@ -83,11 +84,11 @@ _Noreturn void guard_long_jmp(jmp_buf env, int value, const char *file,
     __fp;                                                                      \
   })
 
-#define GUARD_ICALL_FG(caller, callee)                                         \
+#define GUARD_ICALL_FROM(caller, callee)                                       \
   ({                                                                           \
     __typeof__(&*(caller)) __caller = (caller);                                \
     __typeof__(&*(callee)) __callee = (callee);                                \
-    if (!guard_is_valid_fine_grained(__caller, __callee))                      \
+    if (!guard_is_valid_edge(__caller, __callee))                              \
       guard_violation("indirect call", __callee, __FILE__, __LINE__);          \
     __callee;                                                                  \
   })
