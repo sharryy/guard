@@ -332,7 +332,7 @@ void guard_register_edge(void *caller, void *callee) {
     guard_register((void *)callee); // register callee as valid coarse target.
   } else {
     if (!probe_shared_libraries(callee)) {
-      guard_violation("invalid address", caller, __FILE__, __LINE__);
+      guard_violation("invalid address", callee, __FILE__, __LINE__);
     }
   }
 
@@ -348,6 +348,12 @@ void guard_register_edge(void *caller, void *callee) {
       entry->caller = caller;
       entry->callee = callee;
       break;
+    } else {
+      if ((uintptr_t)entry->callee == (uintptr_t)callee &&
+          (uintptr_t)entry->caller == (uintptr_t)caller) {
+        // avoid dupliication
+        break;
+      }
     }
 
     cnt++;
