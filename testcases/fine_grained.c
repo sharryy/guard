@@ -16,6 +16,7 @@ void friend(void) {
 static void greet(void) {
   GUARD_ENTER();
   printf("hello\n");
+  GUARD_ICALL_FROM(greet, friend)();
   GUARD_ICALL_FROM(greet, stranger)();
   GUARD_RETURN_VOID();
 }

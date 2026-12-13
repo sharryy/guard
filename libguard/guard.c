@@ -324,17 +324,15 @@ void guard_register_edge(void *caller, void *callee) {
   uintptr_t caller_offset = (char *)caller - __executable_start;
   uintptr_t callee_offset = (char *)callee - __executable_start;
 
-  if (!outside_text_segment(caller_offset) || (caller_offset % 16 != 0)) {
+  if (outside_text_segment(caller_offset) || (caller_offset % 16 != 0)) {
     guard_violation("invalid caller", caller, __FILE__, __LINE__);
   }
 
   if (!outside_text_segment(callee_offset)) {
     guard_register((void *)callee); // register callee as valid coarse target.
   } else {
-    int found = probe_shared_libraries(callee);
-    if (!found) {
-      fprintf(stderr, "invalid address detected.\n");
-      abort();
+    if (!probe_shared_libraries(callee)) {
+      guard_violation("invalid address", caller, __FILE__, __LINE__);
     }
   }
 
