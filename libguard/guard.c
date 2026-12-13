@@ -10,8 +10,12 @@
 #include <sys/mman.h>
 #include <unistd.h>
 
+#define FINE_GRAIN_HASH_BITS 10
+#define MAX_FINE_GRAIN_SLOTS (1u << FINE_GRAIN_HASH_BITS)
+
 #define HASH_BITS 13
 #define MAX_SLOTS (1u << HASH_BITS)
+
 #define NUMBER_OF_PAGES 32
 #define MAX_JMP_SLOTS 64
 
@@ -24,9 +28,15 @@ typedef struct {
   int depth;
 } jmp_entry_t;
 
+typedef struct {
+  void *caller;
+  void *callee;
+} fine_grained_slot_t;
+
 static uint8_t *bm;
 static uintptr_t bm_size;
 static uintptr_t *hash_set;
+static fine_grained_slot_t *fine_grained_set;
 
 _Thread_local static int top = 0;
 _Thread_local static uintptr_t *stack;
@@ -35,13 +45,20 @@ _Thread_local static jmp_entry_t jmp_table[MAX_JMP_SLOTS];
 static long page_size;
 static int sealed = 0;
 static int hash_size;
+static int fine_grained_set_size;
 
 /**
  * @see
  * https://probablydance.com/2018/06/16/fibonacci-hashing-the-optimization-that-the-world-forgot-or-a-better-alternative-to-integer-modulo/
  */
 static int get_hash_slot(const void *addr) {
-  return ((uintptr_t)addr * 0x9E3779B97F4A7C15) >> (64 - HASH_BITS);
+  return ((uintptr_t)addr * 0x9E3779B97F4A7C15ULL) >> (64 - HASH_BITS);
+}
+
+static int get_fine_grained_slot(const void *caller, const void *callee) {
+  uintptr_t caller_hash = (uintptr_t)caller * 0x9E3779B97F4A7C15ULL;
+  uintptr_t callee_hash = (uintptr_t)callee * 0xBF58476D1CE4E5B9ULL;
+  return (caller_hash ^ callee_hash) >> (64 - FINE_GRAIN_HASH_BITS);
 }
 
 static ElfW(Addr) adjust_dyn_ptr(ElfW(Addr) ptr, ElfW(Addr) base) {
@@ -68,7 +85,8 @@ static void insert_hash_slot(int slot, void *addr) {
  * @see
  * https://stackoverflow.com/questions/15779185/how-to-list-on-the-fly-all-the-functions-symbols-available-in-c-code-on-a-linux
  */
-static int collect_shared_symbols(struct dl_phdr_info *info, size_t size, void *data) {
+static int collect_shared_symbols(struct dl_phdr_info *info, size_t size,
+                                  void *data) {
   ElfW(Dyn) *dyn = NULL;
   ElfW(Sym) *symbol = NULL;
   ElfW(Word) *hash = NULL;
@@ -135,8 +153,21 @@ static int probe_shared_libraries(const void *addr) {
   return 0;
 }
 
+static void init_fine_grained_set(void) {
+  fine_grained_set_size = MAX_FINE_GRAIN_SLOTS * sizeof(fine_grained_slot_t);
+
+  fine_grained_set = mmap(NULL, fine_grained_set_size, PROT_READ | PROT_WRITE,
+                          MAP_PRIVATE | MAP_ANON, -1, 0);
+
+  if (fine_grained_set == MAP_FAILED) {
+    perror("fine-grained set mmap");
+    abort();
+  }
+}
+
 static void init_shadow_stack(void) {
-  void *region = mmap(NULL, (NUMBER_OF_PAGES + 2) * page_size, PROT_NONE, MAP_PRIVATE | MAP_ANON, -1, 0);
+  void *region = mmap(NULL, (NUMBER_OF_PAGES + 2) * page_size, PROT_NONE,
+                      MAP_PRIVATE | MAP_ANON, -1, 0);
 
   if (region == MAP_FAILED) {
     perror("shadow stack mmap");
@@ -162,9 +193,12 @@ void guard_save_jmp(jmp_buf env) {
   uintptr_t addr = top >= 1 ? *(stack + (top - 1)) : 0;
 
   if (addr == 0) {
-    fprintf(stderr, "Warning! Empty Shadow Stack Detected. Forgot instrumentation??\n");
+    fprintf(stderr,
+            "Warning! Empty Shadow Stack Detected. Forgot instrumentation??\n");
   }
 
+  // since jmp calls can be fairly rare, linear probe would be better and faster
+  // than hashing or something
   for (size_t i = 0; i < MAX_JMP_SLOTS; i++) {
     if (jmp_table[i].env == (uintptr_t)env) {
       jmp_table[i].depth = top;
@@ -191,7 +225,8 @@ void guard_save_jmp(jmp_buf env) {
   }
 }
 
-_Noreturn void guard_long_jmp(jmp_buf env, int value, const char *file, int line) {
+_Noreturn void guard_long_jmp(jmp_buf env, int value, const char *file,
+                              int line) {
   jmp_entry_t *entry = NULL;
 
   for (size_t i = 0; i < MAX_JMP_SLOTS; i++) {
@@ -208,11 +243,12 @@ _Noreturn void guard_long_jmp(jmp_buf env, int value, const char *file, int line
   uintptr_t addr = entry->depth >= 1 ? *(stack + (entry->depth - 1)) : 0;
 
   if (addr == 0) {
-    fprintf(stderr, "Warning! Empty Stack Detected. Forgot instrumentation??\n");
+    fprintf(stderr,
+            "Warning! Empty Stack Detected. Forgot instrumentation??\n");
   }
 
   if (addr != 0 && entry->ret_addr != addr) {
-  	guard_violation("frame hijacking", (void*) addr, file, line);
+    guard_violation("frame hijacking", (void *)addr, file, line);
   }
 
   top = entry->depth;
@@ -227,7 +263,8 @@ __attribute__((constructor(101))) static void guard_init(void) {
   hash_size = MAX_SLOTS * sizeof(uintptr_t);
   page_size = sysconf(_SC_PAGE_SIZE);
 
-  bm = mmap(NULL, bm_size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
+  bm = mmap(NULL, bm_size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1,
+            0);
 
   if (bm == MAP_FAILED) {
     perror("cfi mmap");
@@ -236,12 +273,15 @@ __attribute__((constructor(101))) static void guard_init(void) {
 
   init_shadow_stack();
 
-  hash_set = mmap(NULL, hash_size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
+  hash_set = mmap(NULL, hash_size, PROT_READ | PROT_WRITE,
+                  MAP_PRIVATE | MAP_ANON, -1, 0);
 
   if (hash_set == MAP_FAILED) {
     perror("hashset mmap");
     abort();
   }
+
+  init_fine_grained_set();
 
   dl_iterate_phdr(collect_shared_symbols, NULL);
 }
@@ -268,6 +308,66 @@ void guard_register(void *fn) {
   bm[byte] |= (1 << bit);
 }
 
+void guard_register_fine_grained(void *caller, void *callee) {
+  if (sealed == 1) {
+    guard_violation("register after seal", caller, __FILE__, __LINE__);
+  }
+
+  if ((uintptr_t)caller == 0 || (uintptr_t)callee == 0) {
+    guard_violation("ptr registration", caller, __FILE__, __LINE__);
+  }
+
+  fine_grained_slot_t *entry = NULL;
+  unsigned int cnt = 0;
+  int slot = get_fine_grained_slot(caller, callee);
+
+  do {
+    int idx = (slot + cnt) & (MAX_FINE_GRAIN_SLOTS - 1);
+    entry = &fine_grained_set[idx];
+
+    if ((uintptr_t)entry->callee == 0 && (uintptr_t)entry->caller == 0) {
+      entry->caller = caller;
+      entry->callee = callee;
+      break;
+    }
+
+    cnt++;
+  } while (cnt < MAX_FINE_GRAIN_SLOTS);
+
+  if (cnt >= MAX_FINE_GRAIN_SLOTS) {
+    fprintf(stderr, "fine-grained set full.\n");
+    abort();
+  }
+}
+
+int guard_is_valid_fine_grained(const void *caller, const void *callee) {
+  if ((uintptr_t)caller == 0 || (uintptr_t)callee == 0) {
+    return 0;
+  }
+
+  fine_grained_slot_t *entry = NULL;
+  unsigned int cnt = 0;
+  int slot = get_fine_grained_slot(caller, callee);
+
+  do {
+    int idx = (slot + cnt) & (MAX_FINE_GRAIN_SLOTS - 1);
+    entry = &fine_grained_set[idx];
+
+    if ((uintptr_t)entry->caller == 0 && (uintptr_t)entry->callee == 0) {
+      return 0;
+    } else {
+      if ((uintptr_t)caller == (uintptr_t)entry->caller &&
+          (uintptr_t)callee == (uintptr_t)entry->callee) {
+        return 1;
+      }
+    }
+
+    cnt++;
+  } while (cnt < MAX_FINE_GRAIN_SLOTS);
+
+  return 0;
+}
+
 void guard_seal(void) {
   int res = mprotect(bm, bm_size, PROT_READ);
 
@@ -280,6 +380,13 @@ void guard_seal(void) {
 
   if (res == -1) {
     perror("hash-set mprotect");
+    abort();
+  }
+
+  res = mprotect(fine_grained_set, fine_grained_set_size, PROT_READ);
+
+  if (res == -1) {
+    perror("fine-grain hash-set mprotect");
     abort();
   }
 
