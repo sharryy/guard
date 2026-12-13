@@ -14,7 +14,7 @@ for t in callbacks api_demo constructor_sequence robust_shared robust_threads ro
 done
 
 # --- must abort tests ---
-for t in abort_register_after_seal deep_recursion abort_stale_jmp; do
+for t in abort_register_after_seal deep_recursion abort_stale_jmp fine_grained; do
 	echo "-- Running test $t --";
 	{ "$B/$t"; } > /dev/null 2>&1; p=$?
 	if [ "$p" -eq 134 ]; then ok "$t (must-abort)"; else no "$t" "exited $p, expected 134"; fi
@@ -22,7 +22,7 @@ done
 
 # --- attacks ---
 #for t in fptr_overwrite ret_overwrite; do
-for t in fptr_overwrite fptr_midfunc fork_icall ret_overwrite fine_grained; do
+for t in fptr_overwrite fptr_midfunc fork_icall ret_overwrite; do
   echo "-- Running test $t --"
   #"$B/$t.plain" >/dev/null 2>&1; p=$?
   #"$B/$t.guard" >/dev/null 2>&1; g=$?

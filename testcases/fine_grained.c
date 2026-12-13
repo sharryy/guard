@@ -1,17 +1,23 @@
 #include "../libguard/guard.h"
-#include "attack.h"
 #include <stdio.h>
 
 void stranger(void) {
+  GUARD_ENTER();
   printf("welcome again :)\n");
-  _exit(HIJACKED_STATUS);
+  GUARD_RETURN_VOID();
 }
 
-void friend(void) { printf("welcome.\n"); }
+void friend(void) {
+  GUARD_ENTER();
+  printf("welcome.\n");
+  GUARD_RETURN_VOID();
+}
 
 static void greet(void) {
+  GUARD_ENTER();
   printf("hello\n");
   GUARD_ICALL_FROM(greet, stranger)();
+  GUARD_RETURN_VOID();
 }
 
 int main(void) {
@@ -22,6 +28,5 @@ int main(void) {
 
   greet();
 
-  (void)attacker_lookup;
   GUARD_RETURN(0);
 }
