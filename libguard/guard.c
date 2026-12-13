@@ -2,6 +2,7 @@
 #include "guard.h"
 #include <elf.h>
 #include <link.h>
+#include <pthread.h>
 #include <setjmp.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -47,6 +48,9 @@ static int sealed = 0;
 static int hash_size;
 static int fine_grained_set_size;
 
+static pthread_key_t stack_key;
+static pthread_once_t stack_once = PTHREAD_ONCE_INIT;
+
 /**
  * @see
  * https://probablydance.com/2018/06/16/fibonacci-hashing-the-optimization-that-the-world-forgot-or-a-better-alternative-to-integer-modulo/
@@ -62,7 +66,28 @@ static int outside_text_segment(uintptr_t offset) {
 static int get_fine_grained_slot(const void *caller, const void *callee) {
   uintptr_t caller_hash = (uintptr_t)caller * 0x9E3779B97F4A7C15ULL;
   uintptr_t callee_hash = (uintptr_t)callee * 0xBF58476D1CE4E5B9ULL;
+  // XORing because addition is commutative and edges are directional
+  // A -> B != B -> A
+  // XOR is not commutative
   return (caller_hash ^ callee_hash) >> (64 - FINE_GRAIN_HASH_BITS);
+}
+
+static void free_shadow_stack(void *region) {
+  if (munmap(region, (NUMBER_OF_PAGES + 2) * page_size) == -1) {
+    perror("free shadow stack munmap.");
+  }
+
+  stack = NULL;
+  top = 0;
+}
+
+static void make_ss_key(void) {
+  int err = pthread_key_create(&stack_key, free_shadow_stack);
+
+  if (err != 0) {
+    fprintf(stderr, "pthread_key_create: %s\n", strerror(err));
+    abort();
+  }
 }
 
 static ElfW(Addr) adjust_dyn_ptr(ElfW(Addr) ptr, ElfW(Addr) base) {
@@ -194,6 +219,14 @@ static void init_shadow_stack(void) {
     abort();
   }
 
+  pthread_once(&stack_once, make_ss_key);
+  int err = pthread_setspecific(stack_key, region);
+
+  if (err != 0) {
+    fprintf(stderr, "pthread_setspecific: %s\n", strerror(err));
+    abort();
+  }
+
   stack = (uintptr_t *)((char *)region + page_size);
 }
 
@@ -203,11 +236,6 @@ void guard_save_jmp(jmp_buf env) {
   int first_stale_slot = -1;
 
   uintptr_t addr = top >= 1 ? *(stack + (top - 1)) : 0;
-
-  if (addr == 0) {
-    fprintf(stderr,
-            "Warning! Empty Shadow Stack Detected. Forgot instrumentation??\n");
-  }
 
   // since jmp calls can be fairly rare, linear probe would be better and faster
   // than hashing or something
@@ -253,11 +281,6 @@ _Noreturn void guard_long_jmp(jmp_buf env, int value, const char *file,
   }
 
   uintptr_t addr = entry->depth >= 1 ? *(stack + (entry->depth - 1)) : 0;
-
-  if (addr == 0) {
-    fprintf(stderr,
-            "Warning! Empty Stack Detected. Forgot instrumentation??\n");
-  }
 
   if (addr != 0 && entry->ret_addr != addr) {
     guard_violation("frame hijacking", (void *)addr, file, line);
@@ -359,7 +382,6 @@ void guard_register_edge(void *caller, void *callee) {
     } else {
       if ((uintptr_t)entry->callee == (uintptr_t)callee &&
           (uintptr_t)entry->caller == (uintptr_t)caller) {
-        // avoid dupliication
         break;
       }
     }
