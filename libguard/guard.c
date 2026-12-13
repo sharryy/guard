@@ -191,7 +191,7 @@ void guard_save_jmp(jmp_buf env) {
   }
 }
 
-_Noreturn void guard_long_jmp(jmp_buf env, int value) {
+_Noreturn void guard_long_jmp(jmp_buf env, int value, const char *file, int line) {
   jmp_entry_t *entry = NULL;
 
   for (size_t i = 0; i < MAX_JMP_SLOTS; i++) {
@@ -202,19 +202,17 @@ _Noreturn void guard_long_jmp(jmp_buf env, int value) {
   }
 
   if (entry == NULL || entry->depth > top) {
-    fprintf(stderr, "invalid jump detected.\n");
-    abort();
+    guard_violation("invalid jump", env, file, line);
   }
 
   uintptr_t addr = entry->depth >= 1 ? *(stack + (entry->depth - 1)) : 0;
 
   if (addr == 0) {
-    fprintf(stderr, "Warning! Empty Shadow Stack Detected. Forgot instrumentation??\n");
+    fprintf(stderr, "Warning! Empty Stack Detected. Forgot instrumentation??\n");
   }
 
   if (addr != 0 && entry->ret_addr != addr) {
-    fprintf(stderr, "frame hijacking detected\n");
-    abort();
+  	guard_violation("frame hijacking", (void*) addr, file, line);
   }
 
   top = entry->depth;

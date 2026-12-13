@@ -51,7 +51,8 @@ void guard_ss_check_pop(void *ret, const char *file, int line);
 void guard_save_jmp(jmp_buf env);
 
 /** Restore the save entry and adjust shadow stack depth and then jmp */
-_Noreturn void guard_long_jmp(jmp_buf env, int value);
+_Noreturn void guard_long_jmp(jmp_buf env, int value, const char *file,
+                              int line);
 
 /* ------------------------------------------------------------------ */
 /* Instrumentation macros                                             */
@@ -102,7 +103,8 @@ _Noreturn void guard_long_jmp(jmp_buf env, int value);
     setjmp(env);                                                               \
   })
 
-#define GUARD_LONG_JMP(env, value) ({ guard_long_jmp(env, value); })
+#define GUARD_LONG_JMP(env, value)                                             \
+  ({ guard_long_jmp(env, value, __FILE__, __LINE__); })
 
 #endif /* GUARD_DISABLE */
 

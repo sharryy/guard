@@ -1,6 +1,5 @@
 #include "../libguard/guard.h"
 #include <setjmp.h>
-#include <stdio.h>
 
 jmp_buf env1;
 jmp_buf env2;
@@ -10,8 +9,6 @@ void g() {
   GUARD_LONG_JMP(env2, 10); // <--- g trying to jumpin f's slot -> BLOCKED
   GUARD_RETURN_VOID();
 }
-
-void foo() {}
 
 void f() {
   GUARD_ENTER();
