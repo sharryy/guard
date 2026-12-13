@@ -83,6 +83,11 @@ static void insert_hash_slot(int slot, void *addr) {
 
     cnt++;
   } while (cnt < MAX_SLOTS);
+
+  if (cnt >= MAX_SLOTS) {
+    fprintf(stderr, "symbol table full \n");
+    abort();
+  }
 }
 
 /**
@@ -123,9 +128,12 @@ static int collect_shared_symbols(struct dl_phdr_info *info, size_t size,
             int slot = get_hash_slot(addr);
             insert_hash_slot(slot, addr);
           } else if (ELF64_ST_TYPE(s->st_info) == STT_GNU_IFUNC) {
+            // collect actual "resolved" function based on CPU
             void *addr = dlsym(RTLD_DEFAULT, (strtab + s->st_name));
-            int slot = get_hash_slot(addr);
-            insert_hash_slot(slot, addr);
+            if (addr != NULL) {
+              int slot = get_hash_slot(addr);
+              insert_hash_slot(slot, addr);
+            }
           }
         }
       }
