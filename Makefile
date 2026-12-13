@@ -17,7 +17,7 @@ BUILD   := build
 LIB     := $(BUILD)/guard.o
 
 # Benign tests: same output with and without Guard.
-BENIGN  := callbacks api_demo constructor_sequence robust
+BENIGN  := callbacks api_demo constructor_sequence robust_shared robust_threads
 # Attack tests: hijack when plain, blocked when guarded.
 ATTACK  := fptr_overwrite fptr_midfunc fork_icall ret_overwrite
 #ATTACK  := fptr_overwrite ret_overwrite

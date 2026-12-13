@@ -11,19 +11,20 @@
 
 #define HASH_BITS 13
 #define MAX_SLOTS (1u << HASH_BITS)
-#define NUMBER_OF_PAGES 64
+#define NUMBER_OF_PAGES 32
 
 extern char __executable_start[]; // .text segment start
 extern char _etext[];
 
 static uint8_t *bm;
 static uintptr_t bm_size;
-static uintptr_t *stack;
 static uintptr_t *hash_set;
 
+_Thread_local static int top = 0;
+_Thread_local static uintptr_t *stack;
+_Thread_local long page_size;
+
 static int sealed = 0;
-static int top = 0;
-static long page_size;
 static int hash_size;
 
 /**
@@ -125,23 +126,9 @@ static int probe_shared_libraries(const void *addr) {
   return 0;
 }
 
-__attribute__((constructor(101))) static void guard_init(void) {
-  uintptr_t sgmt_size = (uintptr_t)(_etext - __executable_start);
-
-  bm_size = (sgmt_size / 128) + 1;
-  hash_size = MAX_SLOTS * sizeof(uintptr_t);
-
-  bm = mmap(NULL, bm_size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1,
-            0);
-
-  if (bm == MAP_FAILED) {
-    perror("cfi mmap");
-    return;
-  }
-
+void init_shadow_stack() {
   page_size = sysconf(_SC_PAGE_SIZE);
 
-  // one guard page each side
   void *region = mmap(NULL, (NUMBER_OF_PAGES + 2) * page_size, PROT_NONE,
                       MAP_PRIVATE | MAP_ANON, -1, 0);
 
@@ -159,6 +146,23 @@ __attribute__((constructor(101))) static void guard_init(void) {
   }
 
   stack = (uintptr_t *)((char *)region + page_size);
+}
+
+__attribute__((constructor(101))) static void guard_init(void) {
+  uintptr_t sgmt_size = (uintptr_t)(_etext - __executable_start);
+
+  bm_size = (sgmt_size / 128) + 1;
+  hash_size = MAX_SLOTS * sizeof(uintptr_t);
+
+  bm = mmap(NULL, bm_size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1,
+            0);
+
+  if (bm == MAP_FAILED) {
+    perror("cfi mmap");
+    return;
+  }
+
+  init_shadow_stack();
 
   hash_set = mmap(NULL, hash_size, PROT_READ | PROT_WRITE,
                   MAP_PRIVATE | MAP_ANON, -1, 0);
@@ -241,6 +245,10 @@ _Noreturn void guard_violation(const char *what, const void *addr,
 }
 
 void guard_ss_push(void *ret) {
+  if (stack == NULL) {
+    init_shadow_stack();
+  }
+
   long capacity = (page_size * NUMBER_OF_PAGES) / sizeof(uintptr_t);
 
   if (top >= capacity) {
