@@ -16,26 +16,58 @@ def instrument(code: bytes) -> bytes:
         rw.insert(0, '#include "guard.h"\n')
 
     # --- Rewriter 2: wrap indirect calls ---
-    # TODO
-    print(src.calls(), file=sys.stderr)
+    for call in src.calls():
+        if call.is_indirect:
+            rw.insert(call.callee_start, "GUARD_ICALL(")
+            rw.insert(call.callee_end, ")")
+        elif call.callee_text == "setjmp":
+            rw.replace(
+                call.callee_start, call.callee_end, "GUARD_SET_JMP"
+            )
+        elif call.callee_text == "longjmp":
+            rw.replace(
+                call.callee_start, call.callee_end, "GUARD_LONG_JMP"
+            )
 
     # --- Rewriter 3: shadow stack ---
-    # TODO
-    print(src.functions(), file=sys.stderr)
-
-    # --- Rewriter 1: registration + seal ---
     for func in src.functions():
-        # TODO: To help you, we already give some sample code you can get inspiration off.
-        #       For more info, refer to the heading of the guardlib.py code to see the API docs for the functions you can use.
         if func.is_main:
-            rw.insert(func.body_open, " /* in main */")
+            rw.insert(func.body_open, "\n    guard_seal();\n    GUARD_ENTER();")
         else:
-            rw.insert(func.body_open, " /* not in main */")
+            rw.insert(func.body_open, "\n    GUARD_ENTER();")
 
+        for ret in src.returns_in(func):
+            if ret.has_value:
+                rw.replace(ret.start, ret.value_start, "GUARD_RETURN(")
+                rw.replace(ret.value_end, ret.end, ");")
+            else:
+                rw.replace(ret.start, ret.end, "GUARD_RETURN_VOID();")
+
+        if func.falls_off_end:
+            if func.is_void:
+                rw.insert(func.body_close, "\n    GUARD_RETURN_VOID();\n")
+            elif func.is_main:
+                rw.insert(func.body_close, "\n    GUARD_RETURN(0);\n")
+                       
+    # --- Rewriter 1: registration + seal ---
     taken = src.address_taken_functions()
     if taken:
-        print(taken, file=sys.stderr)
+        constructor_name = "guard_auto_register"
+        while constructor_name.encode() in code:
+            constructor_name += "_"
 
+        lines = [
+            "\n__attribute__((constructor))",
+            f"static void {constructor_name}(void) {{"
+        ]
+        for name in taken:
+            lines.append(f"    guard_register((void *)&{name});")
+        lines.append("}\n")
+
+        rw.insert(len(code), "\n".join(lines))
+        
+        
+        
     return rw.result()
 # --- END CHANGE CODE HERE ---
 
