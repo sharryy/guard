@@ -139,9 +139,18 @@ program ends with `SIGABRT` (exit code 134, which is 128 + 6).
    reach it. `bypass` redirects a callback to `admin_shell()`, which is
    registered, and the call passes. The fine-grained extension would stop
    this.
-2. **Data-only attacks.** Changing ordinary data, such as an `is_admin` flag,
-   changes what the program does without touching any function pointer or
-   return address, so Guard sees nothing.
+2. **Data-only attacks** (test `bypass2`). Changing ordinary data, such as an
+   `is_admin` flag, changes what the program does without touching any
+   function pointer or return address, so Guard sees nothing. In `bypass2`, a
+   `memcpy` into an 8-byte stack buffer overflows into the local `is_admin`
+   variable next to it, and the program then takes the admin path through
+   normal, legitimate code. The function is fully instrumented, and its calls
+   even use the fine-grained checks (`GUARD_ICALL_FROM`), but none of them
+   fires, because every call goes to an allowed target. The admin path ends
+   the program before the function returns, so the shadow stack is never
+   checked. The stack layout differs between the plain and the instrumented
+   build, so the payload repeats the value 1 to reach the flag in both (found
+   with gdb at `-O0`).
 3. **Writing to the shadow stack.** The shadow stack is normal writable memory.
    An attacker who can write anywhere can change both the return address and
    its shadow copy, and the check passes. The tables themselves are read-only

@@ -34,7 +34,7 @@ for t in fptr_overwrite fptr_midfunc fork_icall ret_overwrite; do
 done
 
 # --- bypasses: documented limitations, must hijack in both builds ---
-for t in bypass; do
+for t in bypass bypass2; do
   echo "-- Running test $t --"
   "$B/$t.plain"; p=$?
   "$B/$t.guard"; g=$?
