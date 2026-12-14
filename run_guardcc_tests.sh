@@ -8,7 +8,7 @@ GC=("${PYTHON:-python3}" rewriter/guardcc.py)
 FLAGS=(-std=gnu11 -Wall -Wextra -Werror -O0 -fno-omit-frame-pointer
        -fno-optimize-sibling-calls -falign-functions=16 -pthread)
 HARD=(-fno-stack-protector -no-pie -fcf-protection=none -rdynamic)
-BENIGN=${GUARDCC_BENIGN:-"callbacks scopes nested_calls returns robust_shared robust_jmps robust_threads"}
+BENIGN=${GUARDCC_BENIGN:-"callbacks scopes nested_calls returns robust robust_shared robust_jmps robust_threads"}
 ATTACK=${GUARDCC_ATTACK:-"fptr_overwrite fptr_midfunc fork_icall ret_overwrite deep_recursion"}
 pass=0; fail=0
 ok(){ echo "PASS $1"; pass=$((pass+1)); }

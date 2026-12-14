@@ -17,7 +17,7 @@ BUILD   := build
 LIB     := $(BUILD)/guard.o
 
 # Benign tests: same output with and without Guard.
-BENIGN  := callbacks api_demo constructor_sequence robust_shared robust_threads robust_jmps
+BENIGN  := callbacks api_demo constructor_sequence robust robust_shared robust_threads robust_jmps
 # Attack tests: hijack when plain, blocked when guarded.
 ATTACK  := fptr_overwrite fptr_midfunc fork_icall ret_overwrite 
 #ATTACK  := fptr_overwrite ret_overwrite
@@ -26,7 +26,7 @@ BENCH	:= bench_fibonacci bench_ackermann bench_qsort
 MUST_ABORT := abort_register_after_seal abort_invalid_registration deep_recursion abort_stale_jmp fine_grained
 
 # Bypass tests: known limitation, the hijack succeeds even when guarded.
-BYPASS  := bypass
+BYPASS  := bypass bypass2
 
 .PHONY: all test guardcc-test clean
 all: $(addprefix $(BUILD)/,$(BENIGN)) \

@@ -7,7 +7,7 @@
 | Shehryar | Part 1, Part 3, Part 4 |
 | Ali | Part 1, Part 2 |
 | Valentin | Part 1, Part 2 |
-| TODO | Part 1, Part 2 |
+| TODO | Part 1, Part 2, Part 4 |
 
 ## Part 1
 
@@ -53,13 +53,22 @@ that it scans all input files first, which `multi_tu` needs.
   at load time, so we call `dlsym` to get the address that was actually
   chosen. The table is read-only after sealing. The symbol walking code is
   based on a Stack Overflow answer, which is cited in `guard.c`.
-- **setjmp/longjmp.** `GUARD_SET_JMP` saves the shadow stack depth for that
-  buffer. `GUARD_LONG_JMP` restores it before jumping, and refuses to jump into
-  a function that has already returned.
+- **setjmp/longjmp.** `GUARD_SET_JMP(env)` expands to
+  `setjmp(guard_save_jmp(env))`, which saves the shadow stack depth for that
+  buffer. It is written this way because the C standard only allows `setjmp`
+  in a few places, such as an `if` condition, so it cannot be hidden inside a
+  helper function or a statement expression. `GUARD_LONG_JMP` restores the
+  depth before jumping, and refuses to jump into a function that has already
+  returned.
 - **Threads.** The shadow stack is thread-local. It is allocated on a thread's
   first guarded call and freed when the thread exits.
 - **Limitations.** Libraries opened with `dlopen` after startup are not
   covered. `sigsetjmp`/`siglongjmp` are not handled.
+
+The `robust` test uses all three together: two threads each jump back over a
+function with `longjmp` and then call `strlen` through a pointer, and `main`
+calls `puts` through a pointer obtained with `dlsym`. Its output is the same
+with and without Guard.
 
 ### Fine-grained CFI (optional)
 
@@ -130,9 +139,18 @@ program ends with `SIGABRT` (exit code 134, which is 128 + 6).
    reach it. `bypass` redirects a callback to `admin_shell()`, which is
    registered, and the call passes. The fine-grained extension would stop
    this.
-2. **Data-only attacks.** Changing ordinary data, such as an `is_admin` flag,
-   changes what the program does without touching any function pointer or
-   return address, so Guard sees nothing.
+2. **Data-only attacks** (test `bypass2`). Changing ordinary data, such as an
+   `is_admin` flag, changes what the program does without touching any
+   function pointer or return address, so Guard sees nothing. In `bypass2`, a
+   `memcpy` into an 8-byte stack buffer overflows into the local `is_admin`
+   variable next to it, and the program then takes the admin path through
+   normal, legitimate code. The function is fully instrumented, and its calls
+   even use the fine-grained checks (`GUARD_ICALL_FROM`), but none of them
+   fires, because every call goes to an allowed target. The admin path ends
+   the program before the function returns, so the shadow stack is never
+   checked. The stack layout differs between the plain and the instrumented
+   build, so the payload repeats the value 1 to reach the flag in both (found
+   with gdb at `-O0`).
 3. **Writing to the shadow stack.** The shadow stack is normal writable memory.
    An attacker who can write anywhere can change both the return address and
    its shadow copy, and the check passes. The tables themselves are read-only

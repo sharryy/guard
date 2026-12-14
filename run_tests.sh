@@ -7,7 +7,7 @@ ok(){ echo "PASS $1"; pass=$((pass+1)); }
 no(){ echo "FAIL $1 : $2"; fail=$((fail+1)); }
 
 # --- benign ---
-for t in callbacks api_demo constructor_sequence robust_shared robust_threads robust_jmps; do
+for t in callbacks api_demo constructor_sequence robust robust_shared robust_threads robust_jmps; do
   echo "-- Running test $t --"
   if out=$("$B/$t" 2>/dev/null); then ok "$t (benign)"
   else no "$t (benign)" "exited $?"; fi
@@ -34,7 +34,7 @@ for t in fptr_overwrite fptr_midfunc fork_icall ret_overwrite; do
 done
 
 # --- bypasses: documented limitations, must hijack in both builds ---
-for t in bypass; do
+for t in bypass bypass2; do
   echo "-- Running test $t --"
   "$B/$t.plain"; p=$?
   "$B/$t.guard"; g=$?

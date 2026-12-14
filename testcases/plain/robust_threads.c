@@ -43,17 +43,28 @@ void *worker(void *args) {
 int main(void) {
   pthread_t t1, t2, t3;
 
-  pthread_barrier_init(&barrier, NULL, 3);
+  if (pthread_barrier_init(&barrier, NULL, 3) != 0) {
+    fprintf(stderr, "pthread_barrier_init failed\n");
+    return 1;
+  }
 
-  pthread_create(&t1, NULL, worker, NULL);
-  pthread_create(&t2, NULL, worker2, NULL);
-  pthread_create(&t3, NULL, worker3, NULL);
+  if (pthread_create(&t1, NULL, worker, NULL) != 0 ||
+      pthread_create(&t2, NULL, worker2, NULL) != 0 ||
+      pthread_create(&t3, NULL, worker3, NULL) != 0) {
+    fprintf(stderr, "pthread_create failed\n");
+    return 1;
+  }
 
-  pthread_join(t1, NULL);
-  pthread_join(t2, NULL);
-  pthread_join(t3, NULL);
+  if (pthread_join(t1, NULL) != 0 || pthread_join(t2, NULL) != 0 ||
+      pthread_join(t3, NULL) != 0) {
+    fprintf(stderr, "pthread_join failed\n");
+    return 1;
+  }
 
-  pthread_barrier_destroy(&barrier);
+  if (pthread_barrier_destroy(&barrier) != 0) {
+    fprintf(stderr, "pthread_barrier_destroy failed\n");
+    return 1;
+  }
 
   return 0;
 }

@@ -281,7 +281,7 @@ static void init_shadow_stack(void) {
   stack = (uintptr_t *)((char *)region + page_size);
 }
 
-void guard_save_jmp(jmp_buf env) {
+void *guard_save_jmp(jmp_buf env) {
   int updated = 0;
   int first_empty_slot = -1;
   int first_stale_slot = -1;
@@ -314,6 +314,8 @@ void guard_save_jmp(jmp_buf env) {
     jmp_table[idx].depth = top;
     jmp_table[idx].ret_addr = addr;
   }
+
+  return env;
 }
 
 _Noreturn void guard_long_jmp(jmp_buf env, int value, const char *file,
@@ -348,6 +350,11 @@ __attribute__((constructor)) static void guard_init(void) {
   bm_size = (sgmt_size / 128) + 1;
   hash_size = MAX_SLOTS * sizeof(uintptr_t);
   page_size = sysconf(_SC_PAGE_SIZE);
+
+  if (page_size <= 0) {
+    perror("sysconf page size");
+    abort();
+  }
 
   bm = mmap(NULL, bm_size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1,
             0);

@@ -53,8 +53,9 @@ void guard_ss_push(void *ret);
  * A mismatch is a violation. */
 void guard_ss_check_pop(void *ret, const char *file, int line);
 
-/** Save the setjmp entry for later comparison */
-void guard_save_jmp(jmp_buf env);
+/** Save the setjmp entry for later comparison. Returns env so that
+ *  GUARD_SET_JMP can pass it straight to setjmp. */
+void *guard_save_jmp(jmp_buf env);
 
 /** Restore the save entry and adjust shadow stack depth and then jmp */
 _Noreturn void guard_long_jmp(jmp_buf env, int value, const char *file,
@@ -113,11 +114,10 @@ _Noreturn void guard_long_jmp(jmp_buf env, int value, const char *file,
     guard_ss_check_pop(__ret, __FILE__, __LINE__);                             \
   })
 
-#define GUARD_SET_JMP(env)                                                     \
-  ({                                                                           \
-    guard_save_jmp(env);                                                       \
-    setjmp(env);                                                               \
-  })
+// setjmp must be the whole call here: the C standard only allows it in a few
+// places (if/while/switch conditions, compared with a constant, ...), and not
+// inside a statement expression. 
+#define GUARD_SET_JMP(env) setjmp(guard_save_jmp(env))
 
 #define GUARD_LONG_JMP(env, value)                                             \
   ({ guard_long_jmp(env, value, __FILE__, __LINE__); })
