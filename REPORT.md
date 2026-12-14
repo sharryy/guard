@@ -53,13 +53,22 @@ that it scans all input files first, which `multi_tu` needs.
   at load time, so we call `dlsym` to get the address that was actually
   chosen. The table is read-only after sealing. The symbol walking code is
   based on a Stack Overflow answer, which is cited in `guard.c`.
-- **setjmp/longjmp.** `GUARD_SET_JMP` saves the shadow stack depth for that
-  buffer. `GUARD_LONG_JMP` restores it before jumping, and refuses to jump into
-  a function that has already returned.
+- **setjmp/longjmp.** `GUARD_SET_JMP(env)` expands to
+  `setjmp(guard_save_jmp(env))`, which saves the shadow stack depth for that
+  buffer. It is written this way because the C standard only allows `setjmp`
+  in a few places, such as an `if` condition, so it cannot be hidden inside a
+  helper function or a statement expression. `GUARD_LONG_JMP` restores the
+  depth before jumping, and refuses to jump into a function that has already
+  returned.
 - **Threads.** The shadow stack is thread-local. It is allocated on a thread's
   first guarded call and freed when the thread exits.
 - **Limitations.** Libraries opened with `dlopen` after startup are not
   covered. `sigsetjmp`/`siglongjmp` are not handled.
+
+The `robust` test uses all three together: two threads each jump back over a
+function with `longjmp` and then call `strlen` through a pointer, and `main`
+calls `puts` through a pointer obtained with `dlsym`. Its output is the same
+with and without Guard.
 
 ### Fine-grained CFI (optional)
 
