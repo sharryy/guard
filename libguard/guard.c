@@ -17,7 +17,7 @@
 #define HASH_BITS 13
 #define MAX_SLOTS (1u << HASH_BITS)
 
-#define NUMBER_OF_PAGES 32
+#define NUMBER_OF_PAGES 64
 #define MAX_JMP_SLOTS 64
 
 extern char __executable_start[]; // .text segment start
@@ -219,8 +219,14 @@ static void init_shadow_stack(void) {
     abort();
   }
 
-  pthread_once(&stack_once, make_ss_key);
-  int err = pthread_setspecific(stack_key, region);
+  int err = pthread_once(&stack_once, make_ss_key);
+
+  if (err != 0) {
+    fprintf(stderr, "pthread_once: %s\n", strerror(err));
+    abort();
+  }
+
+  err = pthread_setspecific(stack_key, region);
 
   if (err != 0) {
     fprintf(stderr, "pthread_setspecific: %s\n", strerror(err));
@@ -485,7 +491,8 @@ void guard_ss_push(void *ret) {
   long capacity = (page_size * NUMBER_OF_PAGES) / sizeof(uintptr_t);
 
   if (top >= capacity) {
-    fprintf(stderr, "stack-over-flow at %p\n", ret);
+    fprintf(stderr, "guard: shadow stack overflow (%ld frames) at %p\n",
+            capacity, ret);
     abort();
   }
 
