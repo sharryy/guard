@@ -2,6 +2,7 @@
 #include "guard.h"
 #include <elf.h>
 #include <link.h>
+#include <pthread.h>
 #include <setjmp.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -13,10 +14,10 @@
 #define FINE_GRAIN_HASH_BITS 10
 #define MAX_FINE_GRAIN_SLOTS (1u << FINE_GRAIN_HASH_BITS)
 
-#define HASH_BITS 13
+#define HASH_BITS 15
 #define MAX_SLOTS (1u << HASH_BITS)
 
-#define NUMBER_OF_PAGES 32
+#define NUMBER_OF_PAGES 64
 #define MAX_JMP_SLOTS 64
 
 extern char __executable_start[]; // .text segment start
@@ -47,6 +48,9 @@ static int sealed = 0;
 static int hash_size;
 static int fine_grained_set_size;
 
+static pthread_key_t stack_key;
+static pthread_once_t stack_once = PTHREAD_ONCE_INIT;
+
 /**
  * @see
  * https://probablydance.com/2018/06/16/fibonacci-hashing-the-optimization-that-the-world-forgot-or-a-better-alternative-to-integer-modulo/
@@ -62,7 +66,28 @@ static int outside_text_segment(uintptr_t offset) {
 static int get_fine_grained_slot(const void *caller, const void *callee) {
   uintptr_t caller_hash = (uintptr_t)caller * 0x9E3779B97F4A7C15ULL;
   uintptr_t callee_hash = (uintptr_t)callee * 0xBF58476D1CE4E5B9ULL;
+  // XORing because addition is commutative and edges are directional
+  // A -> B != B -> A
+  // XOR is not commutative
   return (caller_hash ^ callee_hash) >> (64 - FINE_GRAIN_HASH_BITS);
+}
+
+static void free_shadow_stack(void *region) {
+  if (munmap(region, (NUMBER_OF_PAGES + 2) * page_size) == -1) {
+    perror("free shadow stack munmap.");
+  }
+
+  stack = NULL;
+  top = 0;
+}
+
+static void make_ss_key(void) {
+  int err = pthread_key_create(&stack_key, free_shadow_stack);
+
+  if (err != 0) {
+    fprintf(stderr, "pthread_key_create: %s\n", strerror(err));
+    abort();
+  }
 }
 
 static ElfW(Addr) adjust_dyn_ptr(ElfW(Addr) ptr, ElfW(Addr) base) {
@@ -91,6 +116,42 @@ static void insert_hash_slot(int slot, void *addr) {
 }
 
 /**
+ * DT_GNU_HASH has no symbol count, so walk it to find the highest index.
+ *
+ * @see https://flapenguin.me/elf-dt-gnu-hash
+ */
+static ElfW(Word) count_gnu_hash_symbols(const ElfW(Word) * gnu_hash) {
+  ElfW(Word) nbuckets = gnu_hash[0];
+  ElfW(Word) symoffset = gnu_hash[1];
+  ElfW(Word) bloom_size = gnu_hash[2];
+
+  // bloom words are pointer sized, not 32 bits
+  const ElfW(Addr) *bloom = (const ElfW(Addr) *)(gnu_hash + 4);
+  const ElfW(Word) *buckets = (const ElfW(Word) *)(bloom + bloom_size);
+  const ElfW(Word) *chains = buckets + nbuckets;
+
+  ElfW(Word) last = 0;
+
+  for (ElfW(Word) i = 0; i < nbuckets; i++) {
+    if (*(buckets + i) > last) {
+      last = *(buckets + i);
+    }
+  }
+
+  // no hashed symbols at all
+  if (last < symoffset) {
+    return symoffset;
+  }
+
+  // follow the last chain to its end
+  while ((*(chains + (last - symoffset)) & 1) == 0) {
+    last++;
+  }
+
+  return last + 1;
+}
+
+/**
  * @see
  * https://stackoverflow.com/questions/15779185/how-to-list-on-the-fly-all-the-functions-symbols-available-in-c-code-on-a-linux
  */
@@ -99,6 +160,7 @@ static int collect_shared_symbols(struct dl_phdr_info *info, size_t size,
   ElfW(Dyn) *dyn = NULL;
   ElfW(Sym) *symbol = NULL;
   ElfW(Word) *hash = NULL;
+  ElfW(Word) *gnu_hash = NULL;
 
   const char *strtab = NULL;
   ElfW(Word) sym_cnt = 0;
@@ -114,12 +176,20 @@ static int collect_shared_symbols(struct dl_phdr_info *info, size_t size,
           strtab = (const char *)adjust_dyn_ptr(ptr, info->dlpi_addr);
         } else if (dyn->d_tag == DT_HASH) {
           hash = (ElfW(Word) *)adjust_dyn_ptr(ptr, info->dlpi_addr);
-          sym_cnt = hash[1];
+        } else if (dyn->d_tag == DT_GNU_HASH) {
+          gnu_hash = (ElfW(Word) *)adjust_dyn_ptr(ptr, info->dlpi_addr);
         }
         dyn++;
       }
 
-      if (hash && symbol && strtab) {
+      // DT_HASH stores the count directly (nchain), DT_GNU_HASH doesn't
+      if (hash) {
+        sym_cnt = hash[1];
+      } else if (gnu_hash) {
+        sym_cnt = count_gnu_hash_symbols(gnu_hash);
+      }
+
+      if (sym_cnt && symbol && strtab) {
         for (ElfW(Word) j = 0; j < sym_cnt; j++) {
           ElfW(Sym) *s = &symbol[j];
           if (ELF64_ST_TYPE(s->st_info) == STT_FUNC &&
@@ -194,6 +264,20 @@ static void init_shadow_stack(void) {
     abort();
   }
 
+  int err = pthread_once(&stack_once, make_ss_key);
+
+  if (err != 0) {
+    fprintf(stderr, "pthread_once: %s\n", strerror(err));
+    abort();
+  }
+
+  err = pthread_setspecific(stack_key, region);
+
+  if (err != 0) {
+    fprintf(stderr, "pthread_setspecific: %s\n", strerror(err));
+    abort();
+  }
+
   stack = (uintptr_t *)((char *)region + page_size);
 }
 
@@ -203,11 +287,6 @@ void guard_save_jmp(jmp_buf env) {
   int first_stale_slot = -1;
 
   uintptr_t addr = top >= 1 ? *(stack + (top - 1)) : 0;
-
-  if (addr == 0) {
-    fprintf(stderr,
-            "Warning! Empty Shadow Stack Detected. Forgot instrumentation??\n");
-  }
 
   // since jmp calls can be fairly rare, linear probe would be better and faster
   // than hashing or something
@@ -253,11 +332,6 @@ _Noreturn void guard_long_jmp(jmp_buf env, int value, const char *file,
   }
 
   uintptr_t addr = entry->depth >= 1 ? *(stack + (entry->depth - 1)) : 0;
-
-  if (addr == 0) {
-    fprintf(stderr,
-            "Warning! Empty Stack Detected. Forgot instrumentation??\n");
-  }
 
   if (addr != 0 && entry->ret_addr != addr) {
     guard_violation("frame hijacking", (void *)addr, file, line);
@@ -359,7 +433,6 @@ void guard_register_edge(void *caller, void *callee) {
     } else {
       if ((uintptr_t)entry->callee == (uintptr_t)callee &&
           (uintptr_t)entry->caller == (uintptr_t)caller) {
-        // avoid dupliication
         break;
       }
     }
@@ -463,7 +536,8 @@ void guard_ss_push(void *ret) {
   long capacity = (page_size * NUMBER_OF_PAGES) / sizeof(uintptr_t);
 
   if (top >= capacity) {
-    fprintf(stderr, "stack-over-flow at %p\n", ret);
+    fprintf(stderr, "guard: shadow stack overflow (%ld frames) at %p\n",
+            capacity, ret);
     abort();
   }
 
