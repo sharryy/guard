@@ -199,3 +199,53 @@ one call and a bitmap lookup. At `-O0` the overhead is higher because the
 library itself is not optimised, so each check takes longer. The overhead
 looks large in general because `fib` does almost no work per call; in a normal
 program the same cost is spread over much more work.
+
+#### Other benchmarks:
+
+To add diversity into our benchmarking, we will use:
+* `fib.c`: Recursive Fibonacci where every call goes through a
+function pointer. Will calculate fib(35).
+* `ack.c`: Recursive Ackermann function where every call goes through a
+function pointer. Will calculate ackermann(3,10)
+* `qsort.c`: A self-implemented quicksort where every comparator call goes through a function pointer. Will sort an array of 10000 elements.
+
+All of these programs were ran 11 times on each configuration-optimization.
+
+To evaluate the overhead on native hardware, we migrated the benchmarks to a physical machine with the following specs:
+
+- CPU: 12th Gen Intel(R) Core(TM) i5-12500H, 2500 Mhz, 12 main procesors, 16 logical procesors.
+- Memory: 16 GiB
+- OS: Windows 11 Home (10.0.22631) with WSL Ubuntu 24.04.5 LTS
+- Compiler and C library: GCC 13.3.0, Ubuntu GLIBC 2.39
+
+If you want to test the benchmarks on your pc, just execute `bench.sh`, this script will compile and execute each of the 3 tests with their respective different configurations and optimizations.
+The result of each run is written into CSV format in `bench/results.csv` also, to help with the readability an AWK script `bench/median.awk` automatically will read the CSV and calculate the median for each configuration-optimization and will print a Markdown style table on stdout.
+
+------------------------------
+
+**`fib.c` benchmarking report table**
+
+| Configuration | `-O0` median (s) | `-O0` overhead | `-O2` median (s) | `-O2` overhead |
+| :-----------: | :--------------: | :------------: | :-------------: | :------------: |
+| None          |         0.082871 |            --- |        0.059009 |            --- |
+| Forward edge  |         0.229754 |          ~177% |        0.110933 |           ~88% |
+| Backward edge |         0.241213 |          ~191% |        0.118237 |          ~100% |
+| Both          |         0.342103 |          ~313% |        0.178881 |          ~203% |
+
+**`ack.c` benchmarking report table**
+
+| Configuration | `-O0` median (s) | `-O0` overhead | `-O2` median (s) | `-O2` overhead |
+| :-----------: | :--------------: | :------------: | :-------------: | :------------: |
+| None          |         0.402255 |            --- |        0.286683 |            --- |
+| Forward edge  |         0.606582 |           ~51% |        0.391047 |           ~36% |
+| Backward edge |         0.735822 |           ~83% |        0.502787 |           ~75% |
+| Both          |         0.863428 |          ~115% |        0.554955 |           ~94% |
+
+**`qsort.c` benchmarking report table**
+
+| Configuration | `-O0` median (s) | `-O0` overhead | `-O2` median (s) | `-O2` overhead |
+| :-----------: | :--------------: | :------------: | :-------------: | :------------: |
+| None          |         0.125542 |            --- |        0.020966 |            --- |
+| Forward edge  |         0.220096 |           ~75% |        0.062521 |          ~198% |
+| Backward edge |         0.259648 |          ~107% |        0.083978 |          ~301% |
+| Both          |         0.333859 |          ~166% |        0.121812 |          ~481% |

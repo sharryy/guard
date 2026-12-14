@@ -10,3 +10,6 @@ build/
 
 # Submission archive
 *.zip
+
+# Not visible items
+.*
