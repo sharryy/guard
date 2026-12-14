@@ -46,9 +46,9 @@ $(BUILD)/%: testcases/%.c $(LIB) | $(BUILD)
 	$(CC) $(CFLAGS) $(ATTACK_HARDEN) -Ilibguard -Itestcases $< $(LIB) -o $@ $(LDLIBS)
 
 # Attack binaries, plain: macros disabled, no libguard logic -> hijack.
-$(BUILD)/%.plain: testcases/%.c | $(BUILD)
+$(BUILD)/%.plain: testcases/%.c $(LIB) | $(BUILD)
 	$(CC) $(CFLAGS) $(ATTACK_HARDEN) -DGUARD_DISABLE -Ilibguard -Itestcases \
-	    $< libguard/guard.c -o $@ $(LDLIBS)
+	    $< $(LIB) -o $@ $(LDLIBS)
 
 # Attack binaries, guarded.
 $(BUILD)/%.guard: testcases/%.c $(LIB) | $(BUILD)
