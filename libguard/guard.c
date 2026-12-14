@@ -344,7 +344,7 @@ _Noreturn void guard_long_jmp(jmp_buf env, int value, const char *file,
   longjmp(env, value);
 }
 
-__attribute__((constructor(101))) static void guard_init(void) {
+__attribute__((constructor)) static void guard_init(void) {
   uintptr_t sgmt_size = (uintptr_t)(_etext - __executable_start);
 
   bm_size = (sgmt_size / 128) + 1;

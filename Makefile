@@ -64,5 +64,8 @@ test: all
 guardcc-test:
 	@./run_guardcc_tests.sh
 
+bench: all
+	@./run_bench.sh
+
 clean:
 	rm -rf $(BUILD) *.guard.c testcases/*.guard.c testcases/plain/*.guard.c
