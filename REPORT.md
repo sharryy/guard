@@ -227,10 +227,10 @@ The result of each run is written into CSV format in `bench/results.csv` also, t
 
 | Configuration | `-O0` median (s) | `-O0` overhead | `-O2` median (s) | `-O2` overhead |
 | :-----------: | :--------------: | :------------: | :-------------: | :------------: |
-| None          |         0.082871 |            --- |        0.059009 |            --- |
-| Forward edge  |         0.229754 |          ~177% |        0.110933 |           ~88% |
-| Backward edge |         0.241213 |          ~191% |        0.118237 |          ~100% |
-| Both          |         0.342103 |          ~313% |        0.178881 |          ~203% |
+| None          |         0.080415 |            --- |        0.052312 |            --- |
+| Forward edge  |         0.232402 |          ~189% |        0.109218 |          ~109% |
+| Backward edge |         0.266307 |          ~231% |        0.119488 |          ~128% |
+| Both          |         0.330692 |          ~311% |        0.176531 |          ~237% |
 
 **`ack.c` benchmarking report table**
 

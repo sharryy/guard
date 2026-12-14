@@ -25,7 +25,7 @@ for t in fib ack qsort; do
       done
     done
   done
-  echo "wrote bench/$CSV ($t($N), $RUNS runs per config, -O0 and -O2)"
+  echo "wrote bench/$CSV ($t, $RUNS runs per config, -O0 and -O2)"
 done
 
 awk -f median.awk results.csv 

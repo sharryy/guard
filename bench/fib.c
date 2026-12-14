@@ -39,7 +39,7 @@ static long fib(int n) {
 }
 
 int main(int argc, char **argv) {
-  int n = argc > 1 ? atoi(argv[1]) : 32;
+  int n = argc > 1 ? atoi(argv[1]) : 35;
   struct timespec start, end;
 
   guard_register(fib);
