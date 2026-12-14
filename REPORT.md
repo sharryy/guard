@@ -7,7 +7,7 @@
 | Shehryar | Part 1, Part 3, Part 4 |
 | Ali | Part 1, Part 2 |
 | Valentin | Part 1, Part 2 |
-| TODO | Part 1, Part 2, Part 4 |
+| André | Part 1, Part 2, Part 4 |
 
 ## Part 1
 

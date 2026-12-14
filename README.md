@@ -16,7 +16,6 @@ This repository is a skeleton: `libguard` is stubbed and the test cases are inst
 ```sh
 make          # build libguard and all test binaries
 make test     # build, then run the suite
-make bench    # build, then run only the benchmarking tests
 ```
 
 ## What "pass" means

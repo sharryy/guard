@@ -21,7 +21,6 @@ BENIGN  := callbacks api_demo constructor_sequence robust robust_shared robust_t
 # Attack tests: hijack when plain, blocked when guarded.
 ATTACK  := fptr_overwrite fptr_midfunc fork_icall ret_overwrite 
 #ATTACK  := fptr_overwrite ret_overwrite
-BENCH	:= bench_fibonacci bench_ackermann bench_qsort
 
 MUST_ABORT := abort_register_after_seal abort_invalid_registration deep_recursion abort_stale_jmp fine_grained
 
@@ -33,8 +32,6 @@ all: $(addprefix $(BUILD)/,$(BENIGN)) \
      $(addprefix $(BUILD)/,$(addsuffix .plain,$(ATTACK))) \
      $(addprefix $(BUILD)/,$(addsuffix .guard,$(ATTACK))) \
      $(addprefix $(BUILD)/,$(MUST_ABORT)) \
-	 $(addprefix $(BUILD)/,$(addsuffix .plain,$(BENCH))) \
-	 $(addprefix $(BUILD)/,$(addsuffix .guard,$(BENCH))) \
      $(addprefix $(BUILD)/,$(addsuffix .plain,$(BYPASS))) \
      $(addprefix $(BUILD)/,$(addsuffix .guard,$(BYPASS)))
 
