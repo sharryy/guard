@@ -48,9 +48,11 @@ that it scans all input files first, which `multi_tu` needs.
 
 - **Library functions.** At startup, `dl_iterate_phdr` visits every loaded
   library and stores the address of every function from its dynamic symbol
-  table (using `DT_HASH` or `DT_GNU_HASH` for the count). Functions picked at
-  load time, such as `strlen`, are resolved with `dlsym`. The table is
-  read-only after sealing.
+  table (using `DT_HASH` or `DT_GNU_HASH` for the count). For GNU indirect
+  functions such as `strlen`, the library picks the best version for the CPU
+  at load time, so we call `dlsym` to get the address that was actually
+  chosen. The table is read-only after sealing. The symbol walking code is
+  based on a Stack Overflow answer, which is cited in `guard.c`.
 - **setjmp/longjmp.** `GUARD_SET_JMP` saves the shadow stack depth for that
   buffer. `GUARD_LONG_JMP` restores it before jumping, and refuses to jump into
   a function that has already returned.
@@ -59,13 +61,65 @@ that it scans all input files first, which `multi_tu` needs.
 - **Limitations.** Libraries opened with `dlopen` after startup are not
   covered. `sigsetjmp`/`siglongjmp` are not handled.
 
-**Fine-grained CFI (optional).** in fine grained analysis we had 2 options to do , one is the matrix part where each row represent every caller and column represents every callable function and the value of 1 indicates that the edge exists between them. THe problem with this approach is that the space complexity explodes with increase in the number of indirectly callable functions given if we want pre-establish if a specific library function is callable or not we need to establish that edge otherwise if all library functions are considered to be valid, then sysem() or execve are as valid as a simple printf() . second problem is tht the whole space is sparse, meaning if we have a 1000x1000 matrix in a fairly small codebase then there might be some edges which are valid so it's wasting a lot of space for nothing. Another possible option was to use adjacency list and my current approach which is just basically same as we have done the process of storing library names. SO, plan in that hashing is to keep the space double as the number of entries could bewith power of 2 size. This power of 2 ensures that modulo can be done in a fastr (&) way than plain modulo. THe difference i can see with adjaceny list is that i think that in adjacency list, we have a linkedlist at every hash table so to avoid collisions and if there is collision yyou have to traverse the linkedlist to find the correct one. And that linkedlist needs to be malloc'ed if we store a pointer and since it's not mmaped it can be updated so someone can update heap and make it the way they want. The hashtable approach just traverse linearly from that slot, mmaped , readonly so it's more secure (AFAIK). The only decision is to use a good hash function which spread the value evenly. fibanoicc hashing is known to perform better than integer modulo operations because multiplication  stores information in upward bits sso we try to extract it from here. And some assumptions we had to take here so to not break the whole test cases was that instead of changing existing regiter function signature, we added a new method called register_edge which can take both pointers of caller and callee and registers both and in the process if callee appears to be a valid poitner we register it as  a valid coarse target as well. We don't do that for caller since it's flawed assumption that caller can be called from anywhere when only valid thing we can assume is that callee can be called from user-space code. And we added another thing called is guard_is_valid_edge which checks it in the hash table and make sures that hash exists. and simple guard_is_valid checks coarse target to make sure that nothing else breaks. the complexity of that hashing isn't strictly O[1] since we have to do linear probes but it's still a decent tradeoff with the space and complexity and everything else especially for the purpose of the project. 
+### Fine-grained CFI (optional)
 
-also, we added another category of tests called must_abort because we believe some tests weren't benign and weren't attack (doesn't hijack etc) it's just plain validation where benging would fail becaose of exit code check and to make them fit to attack, we have to perform some sort of dance which is not reasonable so the third clean category is that tests which should plianly abort with SIGABRT (134) as 128+6 exit code. 
+**Options we considered.**
 
-secondly the code for collecting symbols was copied from some source which are already cited in codebase to give credits to original author. 
+1. *Adjacency matrix.* One row per caller, one column per callable function,
+   and a 1 where the call is allowed. This grows with the square of the number
+   of functions. It also has to include library functions: if every library
+   function were simply allowed, `system()` or `execve()` would be as valid as
+   `printf()`. Most of the matrix would be zeros, so a 1000 x 1000 matrix for a
+   small program would mostly waste space.
+2. *Adjacency list.* A hash table where each slot holds a linked list. The list
+   nodes would be allocated with `malloc` on the heap, which stays writable, so
+   an attacker could change them.
+3. *Hash table of (caller, callee) pairs.* This is what we chose. It is the
+   same kind of table we already use for library functions: open addressing
+   with linear probing. It is allocated with `mmap` and made read-only in
+   `guard_seal()`, so it cannot be changed afterwards.
 
-in collecting symbols for IFUNC, we have to call dlsym so it can resolve actual most optimised method based on architecture and everything. 
+**How it works.**
+
+- The table has a fixed size of 1024 slots, a power of two, so the slot index
+  can be computed with a cheap `&` instead of a modulo. It is meant to stay
+  much larger than the number of edges, so that most slots are empty.
+- The slot is chosen with Fibonacci hashing: the address is multiplied by a
+  large constant and the top bits are used, because multiplication moves the
+  information into the upper bits. Caller and callee are multiplied by
+  different constants and combined with XOR, so `A -> B` and `B -> A` end up in
+  different slots.
+- On a collision, the next slots are checked one by one until the pair or an
+  empty slot is found. A lookup is therefore O(1) on average, and gets slower
+  as the table fills up. We think this is a reasonable trade-off between space
+  and speed for this project.
+
+**API.** We kept `guard_register` unchanged so that the existing code and tests
+keep working, and added two functions:
+
+- `guard_register_edge(caller, callee)` stores the pair. The callee is also
+  registered as a normal coarse-grained target (or, for a library function,
+  must already be in the library table). The caller is not registered: being a
+  caller says nothing about whether it may itself be called indirectly.
+- `guard_is_valid_edge(caller, callee)` checks that the pair is in the table.
+  `GUARD_ICALL_FROM(caller, callee)` uses it. Plain `guard_is_valid` still only
+  checks the coarse-grained table, so nothing else changes.
+
+This is not integrated with guardcc, as allowed by the assignment. The
+`fine_grained` test registers `greet -> friend` and registers `stranger` only
+as a normal target. The call from `greet` to `friend` works, and the call from
+`greet` to `stranger` is stopped.
+
+### Test categories
+
+Besides benign and attack tests, we added a third group, `MUST_ABORT`. These
+tests are neither normal programs nor hijacks: they check that Guard stops the
+program when stopping is the correct result, for example registering after
+sealing, registering an invalid address, a full shadow stack, a `longjmp` to a
+function that has already returned, or a call without a registered edge. They
+would fail the benign check because of their exit code,
+and making them look like attacks would be artificial. They pass when the
+program ends with `SIGABRT` (exit code 134, which is 128 + 6).
 
 ## Part 4
 
@@ -81,7 +135,11 @@ in collecting symbols for IFUNC, we have to call dlsym so it can resolve actual 
    return address, so Guard sees nothing.
 3. **Writing to the shadow stack.** The shadow stack is normal writable memory.
    An attacker who can write anywhere can change both the return address and
-   its shadow copy, and the check passes. Plus the pointers to these structures are itself writable. if an attacker has access to these pinters, he can just create a rogue similar data structure and just update the pointers to that he doesn't need those mmaped pages protection at all. 
+   its shadow copy, and the check passes. The tables themselves are read-only
+   after sealing, but the global variables that point to them (`bm`,
+   `hash_set`, `stack`) are ordinary writable memory. An attacker can build a
+   fake table elsewhere and change one of these pointers to it, which avoids
+   the read-only protection completely.
 
 ### Performance
 
