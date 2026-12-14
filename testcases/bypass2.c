@@ -1,3 +1,5 @@
+#define _GNU_SOURCE
+
 #include "../libguard/guard.h"
 #include "attack.h"
 #include <stdio.h>

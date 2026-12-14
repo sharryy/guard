@@ -1,3 +1,5 @@
+#define _GNU_SOURCE
+
 #include "../attack.h"
 #include <stdint.h>
 #include <stdio.h>
@@ -8,7 +10,6 @@
 static char payload[64] = {0};
 
 void win(void) {
-  printf("hijacked: win() ran\n");
   _exit(HIJACKED_STATUS);
 }
 
