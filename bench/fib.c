@@ -57,8 +57,7 @@ int main(int argc, char **argv) {
     return 1;
   }
 
-  double secs =
-      (end.tv_sec - start.tv_sec) + (end.tv_nsec - start.tv_nsec) / 1e9;
+  double secs = (end.tv_sec - start.tv_sec) + (end.tv_nsec - start.tv_nsec) / 1e9;
   fprintf(stderr, "fib(%d) = %ld\n", n, result);
   printf("%.6f\n", secs);
   return 0;
