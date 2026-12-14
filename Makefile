@@ -21,6 +21,7 @@ BENIGN  := callbacks api_demo constructor_sequence robust_shared robust_threads 
 # Attack tests: hijack when plain, blocked when guarded.
 ATTACK  := fptr_overwrite fptr_midfunc fork_icall ret_overwrite 
 #ATTACK  := fptr_overwrite ret_overwrite
+BENCH	:= bench_fibonacci bench_ackermann bench_qsort
 
 MUST_ABORT := abort_register_after_seal deep_recursion abort_stale_jmp fine_grained
 
@@ -28,7 +29,9 @@ MUST_ABORT := abort_register_after_seal deep_recursion abort_stale_jmp fine_grai
 all: $(addprefix $(BUILD)/,$(BENIGN)) \
      $(addprefix $(BUILD)/,$(addsuffix .plain,$(ATTACK))) \
      $(addprefix $(BUILD)/,$(addsuffix .guard,$(ATTACK))) \
-     $(addprefix $(BUILD)/,$(MUST_ABORT))
+     $(addprefix $(BUILD)/,$(MUST_ABORT)) \
+	 $(addprefix $(BUILD)/,$(addsuffix .plain,$(BENCH))) \
+	 $(addprefix $(BUILD)/,$(addsuffix .guard,$(BENCH)))
 
 $(BUILD):
 	mkdir -p $(BUILD)
@@ -51,6 +54,9 @@ $(BUILD)/%.guard: testcases/%.c $(LIB) | $(BUILD)
 
 test: all
 	@./run_tests.sh
+
+bench: all
+	@./run_bench.sh
 
 clean:
 	rm -rf $(BUILD) *.guard.c
