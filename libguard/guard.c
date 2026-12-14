@@ -14,7 +14,7 @@
 #define FINE_GRAIN_HASH_BITS 10
 #define MAX_FINE_GRAIN_SLOTS (1u << FINE_GRAIN_HASH_BITS)
 
-#define HASH_BITS 13
+#define HASH_BITS 15
 #define MAX_SLOTS (1u << HASH_BITS)
 
 #define NUMBER_OF_PAGES 64
@@ -116,6 +116,42 @@ static void insert_hash_slot(int slot, void *addr) {
 }
 
 /**
+ * DT_GNU_HASH has no symbol count, so walk it to find the highest index.
+ *
+ * @see https://flapenguin.me/elf-dt-gnu-hash
+ */
+static ElfW(Word) count_gnu_hash_symbols(const ElfW(Word) * gnu_hash) {
+  ElfW(Word) nbuckets = gnu_hash[0];
+  ElfW(Word) symoffset = gnu_hash[1];
+  ElfW(Word) bloom_size = gnu_hash[2];
+
+  // bloom words are pointer sized, not 32 bits
+  const ElfW(Addr) *bloom = (const ElfW(Addr) *)(gnu_hash + 4);
+  const ElfW(Word) *buckets = (const ElfW(Word) *)(bloom + bloom_size);
+  const ElfW(Word) *chains = buckets + nbuckets;
+
+  ElfW(Word) last = 0;
+
+  for (ElfW(Word) i = 0; i < nbuckets; i++) {
+    if (*(buckets + i) > last) {
+      last = *(buckets + i);
+    }
+  }
+
+  // no hashed symbols at all
+  if (last < symoffset) {
+    return symoffset;
+  }
+
+  // follow the last chain to its end
+  while ((*(chains + (last - symoffset)) & 1) == 0) {
+    last++;
+  }
+
+  return last + 1;
+}
+
+/**
  * @see
  * https://stackoverflow.com/questions/15779185/how-to-list-on-the-fly-all-the-functions-symbols-available-in-c-code-on-a-linux
  */
@@ -124,6 +160,7 @@ static int collect_shared_symbols(struct dl_phdr_info *info, size_t size,
   ElfW(Dyn) *dyn = NULL;
   ElfW(Sym) *symbol = NULL;
   ElfW(Word) *hash = NULL;
+  ElfW(Word) *gnu_hash = NULL;
 
   const char *strtab = NULL;
   ElfW(Word) sym_cnt = 0;
@@ -139,12 +176,20 @@ static int collect_shared_symbols(struct dl_phdr_info *info, size_t size,
           strtab = (const char *)adjust_dyn_ptr(ptr, info->dlpi_addr);
         } else if (dyn->d_tag == DT_HASH) {
           hash = (ElfW(Word) *)adjust_dyn_ptr(ptr, info->dlpi_addr);
-          sym_cnt = hash[1];
+        } else if (dyn->d_tag == DT_GNU_HASH) {
+          gnu_hash = (ElfW(Word) *)adjust_dyn_ptr(ptr, info->dlpi_addr);
         }
         dyn++;
       }
 
-      if (hash && symbol && strtab) {
+      // DT_HASH stores the count directly (nchain), DT_GNU_HASH doesn't
+      if (hash) {
+        sym_cnt = hash[1];
+      } else if (gnu_hash) {
+        sym_cnt = count_gnu_hash_symbols(gnu_hash);
+      }
+
+      if (sym_cnt && symbol && strtab) {
         for (ElfW(Word) j = 0; j < sym_cnt; j++) {
           ElfW(Sym) *s = &symbol[j];
           if (ELF64_ST_TYPE(s->st_info) == STT_FUNC &&
