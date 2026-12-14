@@ -24,7 +24,7 @@ ATTACK  := fptr_overwrite fptr_midfunc fork_icall ret_overwrite
 
 MUST_ABORT := abort_register_after_seal deep_recursion abort_stale_jmp fine_grained
 
-.PHONY: all test clean
+.PHONY: all test guardcc-test clean
 all: $(addprefix $(BUILD)/,$(BENIGN)) \
      $(addprefix $(BUILD)/,$(addsuffix .plain,$(ATTACK))) \
      $(addprefix $(BUILD)/,$(addsuffix .guard,$(ATTACK))) \
@@ -49,8 +49,15 @@ $(BUILD)/%.plain: testcases/%.c | $(BUILD)
 $(BUILD)/%.guard: testcases/%.c $(LIB) | $(BUILD)
 	$(CC) $(CFLAGS) $(ATTACK_HARDEN) -Ilibguard -Itestcases $< $(LIB) -o $@ $(LDLIBS)
 
+# Part 1/3 suite (hand-instrumented) and Part 2 suite (guardcc on the plain
+# copies in testcases/plain). Both always run; fail if either fails.
 test: all
-	@./run_tests.sh
+	@./run_tests.sh; r1=$$?; echo; ./run_guardcc_tests.sh; r2=$$?; \
+	    [ $$r1 -eq 0 ] && [ $$r2 -eq 0 ]
+
+# Part 2 only. Needs python3 + rewriter/requirements.txt.
+guardcc-test:
+	@./run_guardcc_tests.sh
 
 clean:
-	rm -rf $(BUILD) *.guard.c
+	rm -rf $(BUILD) *.guard.c testcases/*.guard.c testcases/plain/*.guard.c
