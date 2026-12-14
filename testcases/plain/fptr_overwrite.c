@@ -1,18 +1,17 @@
 /*
  * fptr_overwrite.c - forward-edge hijack.
  */
+#define _GNU_SOURCE
+
 #include "../attack.h"
 #include <string.h>
 
-static void greet(void)
-{
+static void greet(void) {
     printf("hello\n");
 }
 
 // Never address-taken in source: Guard must *NOT* register it.
-void win(void)
-{
-    printf("hijacked: win() ran\n");
+void win(void) {
     _exit(HIJACKED_STATUS);
 }
 
@@ -21,8 +20,7 @@ struct widget {
     void (*on_click)(void);
 };
 
-int main(void)
-{
+int main(void) {
 
     struct widget w;
     w.on_click = greet;

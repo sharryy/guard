@@ -6,6 +6,8 @@
  * function?", not "may this call site reach it?", so redirecting on_click to
  * admin_shell() passes GUARD_ICALL. The hijack succeeds with and without Guard.
  */
+#define _GNU_SOURCE
+
 #include "../libguard/guard.h"
 #include "attack.h"
 #include <string.h>

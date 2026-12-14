@@ -8,7 +8,6 @@
 #ifndef ATTACK_H
 #define ATTACK_H
 
-#define _GNU_SOURCE
 #include <dlfcn.h>
 #include <stdio.h>
 #include <stdlib.h>

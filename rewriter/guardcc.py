@@ -12,8 +12,14 @@ def instrument(code: bytes, known_functions=()) -> bytes:
     rw = Rewrite(code)
 
     if not src.has_include("guard.h"):
-        rw.insert(0, '#include "guard.h"\n')
-
+        include_at = 0
+    
+        for node in src._root.named_children:
+            if node.type == "preproc_include":
+                include_at = node.start_byte
+                break
+            
+        rw.insert(include_at, '#include "guard.h"\n')
     funcs = src.functions()
 
     # --- Rewriter 2: wrap indirect calls ---

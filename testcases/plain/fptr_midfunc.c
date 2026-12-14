@@ -1,13 +1,14 @@
 /*
  * fptr_midfunc.c - mid-function ptr clobber.
  */
+#define _GNU_SOURCE
+
 #include "../attack.h"
 #include <string.h>
 
 int authorized = 0;
 
 void win(void) {
-  printf("hijacked: win() ran\n");
   _exit(HIJACKED_STATUS);
 }
 
