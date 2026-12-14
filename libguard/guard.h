@@ -101,7 +101,7 @@ _Noreturn void guard_long_jmp(jmp_buf env, int value, const char *file,
 
 #define GUARD_RETURN(expr)                                                     \
   return ({                                                                    \
-    __typeof__(expr) __expr = (expr);                                          \
+    __auto_type __expr = (expr);                                               \
     void *__ret = __builtin_extract_return_addr(__builtin_return_address(0));  \
     guard_ss_check_pop(__ret, __FILE__, __LINE__);                             \
     __expr;                                                                    \
