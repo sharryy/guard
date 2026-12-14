@@ -22,13 +22,18 @@ BENIGN  := callbacks api_demo constructor_sequence robust_shared robust_threads 
 ATTACK  := fptr_overwrite fptr_midfunc fork_icall ret_overwrite 
 #ATTACK  := fptr_overwrite ret_overwrite
 
-MUST_ABORT := abort_register_after_seal deep_recursion abort_stale_jmp fine_grained
+MUST_ABORT := abort_register_after_seal abort_invalid_registration deep_recursion abort_stale_jmp fine_grained
+
+# Bypass tests: known limitation, the hijack succeeds even when guarded.
+BYPASS  := bypass
 
 .PHONY: all test guardcc-test clean
 all: $(addprefix $(BUILD)/,$(BENIGN)) \
      $(addprefix $(BUILD)/,$(addsuffix .plain,$(ATTACK))) \
      $(addprefix $(BUILD)/,$(addsuffix .guard,$(ATTACK))) \
-     $(addprefix $(BUILD)/,$(MUST_ABORT))
+     $(addprefix $(BUILD)/,$(MUST_ABORT)) \
+     $(addprefix $(BUILD)/,$(addsuffix .plain,$(BYPASS))) \
+     $(addprefix $(BUILD)/,$(addsuffix .guard,$(BYPASS)))
 
 $(BUILD):
 	mkdir -p $(BUILD)

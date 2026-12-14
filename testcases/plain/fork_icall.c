@@ -15,9 +15,16 @@ void win(void) {
   _exit(HIJACKED_STATUS);
 }
 
+void hello(void) {
+  printf("child: valid indirect call works\n");
+  fflush(stdout); // abort() below would drop buffered output
+}
+
 void greet(void) {
   struct widget wg;
-  wg.on_click = greet;
+  wg.on_click = hello;
+
+  wg.on_click(); // valid target: must still work after fork
 
   void *target = attacker_lookup("win");
   memcpy(wg.name, &target, sizeof target);
