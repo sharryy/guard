@@ -1,36 +1,64 @@
-# Project
+# Guard
 
-Source-level control-flow integrity for C. See the assignment for the full specification.
-This repository is a skeleton: `libguard` is stubbed and the test cases are instrumented by hand with the `GUARD_*` macros.
+Guard is a source-level control-flow integrity (CFI) system for C. It protects:
+
+- **Indirect calls** (forward edges): every call through a function pointer is
+  checked against a table of valid targets, similar to Microsoft Control Flow
+  Guard.
+- **Returns** (backward edges): every return address is compared with a copy
+  kept on a separate shadow stack.
+
+It is made of a small runtime library and `guardcc`, a tool that adds the checks
+to plain C source code automatically.
 
 ## Layout
 
-- `libguard/`    the runtime you implement (`guard.c`, `guard.h`)
-- `testcases/`   benign and attack programs
-- `rewriter/`    rewriter skeleton code
-- `Makefile`     builds guarded and plain binaries
-- `run_tests.sh` the test runner invoked by `make test`
+- `libguard/` the runtime library (`guard.c`, `guard.h`)
+- `rewriter/` `guardcc`, the source-to-source rewriter (Python, tree-sitter)
+- `guardcc` wrapper script to use the rewriter as a compiler
+- `testcases/` test programs, by-hand instrumented; `testcases/plain/` holds
+  the same programs without instrumentation, for `guardcc`
+- `bench/` benchmarks
+- `REPORT.md` design notes, security analysis and performance results
+
+## Requirements
+
+- Linux (x86-64), GCC, make
+- Python 3 with the packages in `rewriter/requirements.txt`:
+
+```sh
+pip install -r rewriter/requirements.txt
+```
 
 ## Build and test
 
 ```sh
-make          # build libguard and all test binaries
-make test     # build, then run the suite
+make          # build the library and all test programs
+make test     # run all tests, including the guardcc tests
+make clean    # remove build output
 ```
 
-## What "pass" means
+## Using guardcc
 
-- Benign tests (`callbacks`) must exit 0 and print the same output with and without Guard.
-- Attack tests are built twice. The `.plain` build (`-DGUARD_DISABLE`) must hijack: `win()` runs and the process exits 42.
-  The `.guard` build must detect the hijack and terminate before `win()` runs.
+`guardcc` works like `gcc`:
 
-Out of the box the stubs do nothing, so the guarded attack builds still hijack and `make test` reports failures.
-Your job is to make them pass.
+```sh
+./guardcc -o prog a.c b.c
+./prog
+```
 
-## Notes
+It writes an instrumented copy of each file (`a.guard.c`), compiles it with
+the required flags and links it with libguard.
 
-- `win()` is never called directly or address-taken; the attacker finds
-  it with `dlsym` (hence `-rdynamic`). Guard must never register it.
-- Attack binaries use `-fno-stack-protector -no-pie -fcf-protection=none`
-  so the effect of *your* protection is not hidden by other mitigations.
-- The shadow stack needs `-fno-omit-frame-pointer`, `-fno-optimize-sibling-calls` and `-falign-functions=16`.
+## Benchmarks
+
+```sh
+./bench/bench.sh        # writes all timings to bench/results.csv
+```
+
+## Note
+
+The attack test cases contain deliberate memory corruption bugs and are built
+with `-fno-stack-protector -no-pie -fcf-protection=none`, so that other
+protections do not hide the effect of Guard. This is a learning project, not
+a production security tool.
